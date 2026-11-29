@@ -4,6 +4,7 @@ import com.poker.game.model.GameMode;
 import com.poker.game.engine.TableConfig;
 import com.poker.game.variants.TexasHoldemVariant;
 import com.poker.tournament.entity.BlindLevel;
+import com.poker.tournament.entity.Tournament;
 import com.poker.tournament.entity.TournamentHand;
 import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
@@ -48,10 +49,15 @@ public class PokerTable extends BaseDocument {
 
     public static PokerTable prepareTournament(UUID tournamentId, UUID organizer, String name,
                                                TableConfig config, BlindLevel initialBlind, Instant preparedAt) {
-        return prepareTournament(tournamentId, organizer, name, config, initialBlind, preparedAt, 1);
+        return prepareTournament(tournamentId, organizer, name, TexasHoldemVariant.NAME, config, initialBlind, preparedAt, 1);
     }
 
     public static PokerTable prepareTournament(UUID tournamentId, UUID organizer, String name,
+                                               TableConfig config, BlindLevel initialBlind, Instant preparedAt, int number) {
+        return prepareTournament(tournamentId, organizer, name, TexasHoldemVariant.NAME, config, initialBlind, preparedAt, number);
+    }
+
+    public static PokerTable prepareTournament(UUID tournamentId, UUID organizer, String name, String variant,
                                                TableConfig config, BlindLevel initialBlind, Instant preparedAt, int number) {
         var table = new PokerTable();
         table.ensureId();
@@ -62,7 +68,7 @@ public class PokerTable extends BaseDocument {
         table.initialBlind = initialBlind;
         table.createdById = organizer;
         table.name = name;
-        table.variant = TexasHoldemVariant.NAME;
+        table.variant = Tournament.normalizeVariant(variant);
         table.smallBlind = config.smallBlind();
         table.bigBlind = config.bigBlind();
         table.maxPlayers = config.maxPlayers();

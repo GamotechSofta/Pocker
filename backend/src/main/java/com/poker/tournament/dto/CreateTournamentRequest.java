@@ -1,5 +1,6 @@
 package com.poker.tournament.dto;
 
+import com.poker.game.variants.TexasHoldemVariant;
 import com.poker.tournament.entity.TournamentStartMode;
 import com.poker.tournament.entity.TournamentTableMode;
 import com.poker.tournament.entity.TournamentVisibility;
@@ -28,5 +29,18 @@ public record CreateTournamentRequest(
         @NotNull Instant registrationClosingAt,
         Instant scheduledStartAt,
         @Size(max = 32) String privateInviteCode,
-        @NotNull @Size(min = 1) List<@Valid BlindLevelRequest> blindLevels
-) { }
+        @NotNull @Size(min = 1) List<@Valid BlindLevelRequest> blindLevels,
+        @Size(max = 32) String variant
+) {
+    public CreateTournamentRequest(
+            String name, String description, String banner, TournamentStartMode startMode,
+            TournamentTableMode tableMode, TournamentVisibility visibility, int maximumEntrants,
+            int minimumEntrants, int seatsPerTable, long startingVirtualChips, Instant registrationOpeningAt,
+            Instant registrationClosingAt, Instant scheduledStartAt, String privateInviteCode,
+            List<BlindLevelRequest> blindLevels
+    ) {
+        this(name, description, banner, startMode, tableMode, visibility, maximumEntrants, minimumEntrants,
+                seatsPerTable, startingVirtualChips, registrationOpeningAt, registrationClosingAt, scheduledStartAt,
+                privateInviteCode, blindLevels, TexasHoldemVariant.NAME);
+    }
+}

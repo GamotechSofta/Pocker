@@ -33,7 +33,7 @@ public class DefaultTournamentService implements TournamentService {
                 request.name().trim(), request.description(), request.banner(), request.startMode(), request.tableMode(),
                 request.visibility(), request.maximumEntrants(), request.minimumEntrants(), request.seatsPerTable(),
                 request.startingVirtualChips(), request.registrationOpeningAt(), request.registrationClosingAt(),
-                request.scheduledStartAt(), request.privateInviteCode(), creatorId
+                request.scheduledStartAt(), request.privateInviteCode(), creatorId, request.variant()
         );
         Tournament saved = tournamentRepository.save(tournament);
         blindScheduleRepository.save(new TournamentBlindSchedule(
@@ -67,6 +67,7 @@ public class DefaultTournamentService implements TournamentService {
                 t.getTableMode(), t.getVisibility(), t.getGameMode(), t.getMaximumEntrants(), t.getMinimumEntrants(),
                 t.getSeatsPerTable(), t.getStartingVirtualChips(), t.getRegistrationOpeningAt(),
                 t.getRegistrationClosingAt(), t.getScheduledStartAt(), t.getPrivateInviteCode(), t.getCreatorId(),
-                t.getStatus(), t.getCreatedAt(), t.getUpdatedAt(), t.getStartedAt(), t.getCompletedAt());
+                t.getStatus(), t.getCreatedAt(), t.getUpdatedAt(), t.getStartedAt(), t.getCompletedAt(),
+                t.getVariant());
     }
 }

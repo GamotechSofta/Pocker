@@ -12,6 +12,7 @@ export type TournamentStatus =
 export type TournamentStartMode = 'SIT_AND_GO' | 'SCHEDULED';
 export type TournamentTableMode = 'SINGLE_TABLE' | 'MULTI_TABLE';
 export type TournamentVisibility = 'PUBLIC' | 'PRIVATE';
+export type TournamentVariant = 'TEXAS_HOLDEM' | 'OMAHA' | 'PINEAPPLE' | 'FIVE_CARD_DRAW' | 'RAZZ';
 
 export interface IBlindLevel {
   levelNumber: number;
@@ -27,6 +28,7 @@ export interface ITournament {
   name: string;
   description?: string;
   banner?: string;
+  variant?: TournamentVariant;
   startMode: TournamentStartMode;
   tableMode: TournamentTableMode;
   visibility: TournamentVisibility;
@@ -112,6 +114,7 @@ const TournamentSchema = new Schema<ITournament>({
   name: { type: String, required: true, trim: true, maxlength: 100 },
   description: { type: String, maxlength: 2_000 },
   banner: { type: String, maxlength: 512 },
+  variant: { type: String, enum: ['TEXAS_HOLDEM', 'OMAHA', 'PINEAPPLE', 'FIVE_CARD_DRAW', 'RAZZ'], required: true, default: 'TEXAS_HOLDEM', index: true },
   startMode: { type: String, enum: ['SIT_AND_GO', 'SCHEDULED'], required: true },
   tableMode: { type: String, enum: ['SINGLE_TABLE', 'MULTI_TABLE'], required: true },
   visibility: { type: String, enum: ['PUBLIC', 'PRIVATE'], required: true },

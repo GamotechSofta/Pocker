@@ -1,5 +1,6 @@
 package com.poker.tournament.dto;
 
+import com.poker.game.variants.TexasHoldemVariant;
 import com.poker.tournament.entity.BlindLevel;
 import com.poker.tournament.entity.TournamentEntrantStatus;
 import com.poker.tournament.entity.TournamentStartMode;
@@ -19,7 +20,19 @@ public final class TournamentDiscovery {
                        TournamentStartMode startMode, TournamentTableMode tableMode, TournamentVisibility visibility,
                        int minimumEntrants, int maximumEntrants, long startingVirtualChips, long registeredCount,
                        Instant registrationOpeningAt, Instant registrationClosingAt, Instant scheduledStartAt,
-                       TournamentEntrantStatus participationStatus, Integer finishPosition, boolean awaitingFinalization) { }
+                       TournamentEntrantStatus participationStatus, Integer finishPosition, boolean awaitingFinalization,
+                       String variant) {
+        public Card(UUID id, String name, String banner, TournamentStatus status,
+                    TournamentStartMode startMode, TournamentTableMode tableMode, TournamentVisibility visibility,
+                    int minimumEntrants, int maximumEntrants, long startingVirtualChips, long registeredCount,
+                    Instant registrationOpeningAt, Instant registrationClosingAt, Instant scheduledStartAt,
+                    TournamentEntrantStatus participationStatus, Integer finishPosition, boolean awaitingFinalization) {
+            this(id, name, banner, status, startMode, tableMode, visibility, minimumEntrants, maximumEntrants,
+                    startingVirtualChips, registeredCount, registrationOpeningAt, registrationClosingAt,
+                    scheduledStartAt, participationStatus, finishPosition, awaitingFinalization,
+                    TexasHoldemVariant.NAME);
+        }
+    }
 
     public record Catalogue(List<Card> tournaments, int page, int size, long totalElements,
                             int totalPages, Instant serverTime) { }

@@ -1,5 +1,7 @@
 package com.poker.tournament;
 
+import com.poker.entity.PokerTable;
+import com.poker.game.engine.TableConfig;
 import com.poker.game.model.GameMode;
 import com.poker.tournament.entity.BlindLevel;
 import com.poker.tournament.entity.Tournament;
@@ -55,5 +57,22 @@ class TournamentSchemaTest {
         assertEquals(TournamentStatus.RUNNING, tournament.getStatus());
         assertNotNull(tournament.getStartedAt());
         assertThrows(IllegalStateException.class, () -> tournament.transitionTo(TournamentStatus.DRAFT));
+    }
+
+    @Test
+    void supportsAllFivePokerVariantsAndPropagatesVariantToPreparedTable() {
+        for (String variant : List.of("TEXAS_HOLDEM", "OMAHA", "PINEAPPLE", "FIVE_CARD_DRAW", "RAZZ")) {
+            Tournament tournament = new Tournament("Cup " + variant, null, null, TournamentStartMode.SIT_AND_GO,
+                    TournamentTableMode.SINGLE_TABLE, TournamentVisibility.PUBLIC, 6, 2, 6, 10_000,
+                    OPEN, CLOSE, null, null, UUID.randomUUID(), variant);
+            assertEquals(variant, tournament.getVariant());
+            PokerTable table = PokerTable.prepareTournament(tournament.getId(), tournament.getCreatorId(),
+                    tournament.getName(), tournament.getVariant(), new TableConfig(10, 20, 10_000, 6, 5, 0),
+                    new BlindLevel(1, 10, 20, 0, 300, false), OPEN, 1);
+            assertEquals(variant, table.getVariant());
+        }
+        assertThrows(IllegalArgumentException.class, () -> new Tournament("Bad Variant", null, null,
+                TournamentStartMode.SIT_AND_GO, TournamentTableMode.SINGLE_TABLE, TournamentVisibility.PUBLIC,
+                6, 2, 6, 1000, OPEN, CLOSE, null, null, UUID.randomUUID(), "SEVEN_CARD_HIGH"));
     }
 }

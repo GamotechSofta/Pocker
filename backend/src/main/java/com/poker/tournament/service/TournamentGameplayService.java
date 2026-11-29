@@ -17,9 +17,10 @@ import com.poker.game.engine.TexasHoldemEngine;
 import com.poker.game.model.Card;
 import com.poker.game.model.Deck;
 import com.poker.game.model.GameMode;
-import com.poker.game.variants.TexasHoldemVariant;
+import com.poker.game.variants.Variants;
 import com.poker.mapper.TableMapper;
 import com.poker.service.DealTiming;
+import java.security.SecureRandom;
 import com.poker.tournament.dto.TournamentClockResponse;
 import com.poker.tournament.entity.BlindLevel;
 import com.poker.tournament.entity.Tournament;
@@ -188,7 +189,7 @@ public class TournamentGameplayService {
         for (int index = 0; index < tables.size(); index++) {
             var table = tables.get(index);
             require(table.isTournament() && tournament.getId().equals(table.getTournamentId()) && table.getGameplay() == null
-                    && Integer.valueOf(index + 1).equals(table.getTableNumber()) && TexasHoldemVariant.NAME.equals(table.getVariant())
+                    && Integer.valueOf(index + 1).equals(table.getTableNumber()) && tournament.getVariant().equals(table.getVariant())
                     && schedule.getLevels().getFirst().equals(table.getInitialBlind()) && table.getRoomCode() == null && !table.isPrivateRoom()
                     && config.smallBlind() == table.getSmallBlind() && config.bigBlind() == table.getBigBlind()
                     && config.startingChips() == table.getStartingChips() && config.maxPlayers() == table.getMaxPlayers()
@@ -296,8 +297,18 @@ public class TournamentGameplayService {
             } else {
                 var engine = replay(table);
                 var actor = engine.state().currentPlayer();
-                ActionType action = engine.legalActions(actor.getPlayerId()).allows(ActionType.CHECK) ? ActionType.CHECK : ActionType.FOLD;
-                move(tx, table, engine, new Move(UUID.fromString(actor.getPlayerId()), null, action, 0), now);
+                var legal = engine.legalActions(actor.getPlayerId());
+                Move timeoutMove;
+                if (legal.allows(ActionType.CHECK)) {
+                    timeoutMove = new Move(UUID.fromString(actor.getPlayerId()), null, ActionType.CHECK, 0);
+                } else if (legal.allows(ActionType.DISCARD)) {
+                    timeoutMove = engine.state().isDrawActive()
+                            ? new Move(UUID.fromString(actor.getPlayerId()), null, ActionType.DISCARD, 0, List.of())
+                            : new Move(UUID.fromString(actor.getPlayerId()), null, ActionType.DISCARD, 0);
+                } else {
+                    timeoutMove = new Move(UUID.fromString(actor.getPlayerId()), null, ActionType.FOLD, 0);
+                }
+                move(tx, table, engine, timeoutMove, now);
             }
             } catch (UnreplayableHand bad) {
                 pause(tx, table, now);
@@ -482,7 +493,7 @@ public class TournamentGameplayService {
             var table = seat.table();
             var hand = table.getGameplay();
             if (request.requestId() == null || request.requestId().isBlank() || request.requestId().length() > 100
-                    || request.actionVersion() == null || request.indices() != null) {
+                    || request.actionVersion() == null) {
                 throw GameActionException.invalid("A current turn and request ID are required.");
             }
             Instant now = clock.instant();
@@ -500,8 +511,12 @@ public class TournamentGameplayService {
             } catch (RuntimeException bad) {
                 throw GameActionException.invalid("Unknown action.");
             }
+            if (request.indices() != null && (action != ActionType.DISCARD || request.indices().stream().anyMatch(Objects::isNull))) {
+                throw GameActionException.invalid("Draw card indices are only valid for a draw action.");
+            }
             int amount = request.amount() == null ? 0 : request.amount();
-            move(tx, table, replay(table), new Move(userId, request.requestId(), action, amount), now);
+            List<Integer> indices = request.indices() == null ? null : List.copyOf(request.indices());
+            move(tx, table, replay(table), new Move(userId, request.requestId(), action, amount, indices), now);
             var checkpoint = table.getGameplay();
             if (checkpoint.settledAt() == null) return null;
             var standing = tx.findById(table.getTournamentId(), Tournament.class).getStandings();
@@ -609,7 +624,9 @@ public class TournamentGameplayService {
             event = state.getShowdown().isEmpty() ? WsEventType.HAND_COMPLETED : WsEventType.SHOWDOWN;
         } else {
             if (state.currentPlayer() == null) throw new IllegalStateException("A live hand must have a player to act.");
-            long animation = deal ? DealTiming.dealAnimationMs(state.getPlayers().size(), 2) : 0;
+            long animation = deal
+                    ? DealTiming.dealAnimationMs(state.getPlayers().size(), Variants.create(table.getVariant()).getInitialHoleCards())
+                    : 0;
             deadline = now.plusMillis(animation + properties.getTurnSeconds() * 1000L);
         }
         table.recordTournamentHand(new TournamentHand(hand.format(), hand.revision(), hand.id(), hand.number(), hand.previousDealer(), hand.dealer(),
@@ -737,7 +754,7 @@ public class TournamentGameplayService {
 
     private static TexasHoldemEngine restoredEngine(PokerTable table, List<Stack> stacks, int hand, int dealer, BlindLevel blind) {
         var config = new TableConfig(blind.smallBlind(), blind.bigBlind(), table.getStartingChips(), table.getMaxPlayers(), 5, blind.ante());
-        var engine = new TexasHoldemEngine(table.getId().toString(), config);
+        var engine = new TexasHoldemEngine(table.getId().toString(), config, Variants.create(table.getVariant()), new SecureRandom());
         for (PokerTablePlayer player : table.getPlayers()) {
             int chips = stacks.stream().filter(stack -> player.getUserId().equals(stack.userId())).findFirst().orElseThrow().chips();
             engine.restoreSeat(player.getUserId().toString(), player.getUsername(), player.getSeat(), chips);
@@ -747,7 +764,7 @@ public class TournamentGameplayService {
     }
 
     private static void apply(TexasHoldemEngine engine, Move move) {
-        engine.apply(new PlayerAction(move.userId().toString(), move.action(), move.amount()));
+        engine.apply(new PlayerAction(move.userId().toString(), move.action(), move.amount(), move.indices()));
     }
 
     private static Query entries(UUID tournamentId) { return Query.query(Criteria.where("tournamentId").is(tournamentId)); }

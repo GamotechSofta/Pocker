@@ -62,4 +62,23 @@ class TournamentServiceTest {
         service.transition(tournament.getId(), TournamentStatus.REGISTRATION_OPEN);
         assertEquals(TournamentStatus.REGISTRATION_OPEN, service.get(tournament.getId()).status());
     }
+
+    @Test
+    void createsNonHoldemVariantTournamentAndPreservesVariantInResponse() {
+        TournamentRepository tournaments = mock(TournamentRepository.class);
+        TournamentBlindScheduleRepository schedules = mock(TournamentBlindScheduleRepository.class);
+        when(tournaments.save(any(Tournament.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(schedules.save(any(TournamentBlindSchedule.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        DefaultTournamentService service = new DefaultTournamentService(tournaments, schedules);
+
+        CreateTournamentRequest request = new CreateTournamentRequest(
+                "Omaha Cup", "PLO", null, TournamentStartMode.SIT_AND_GO,
+                TournamentTableMode.SINGLE_TABLE, TournamentVisibility.PUBLIC, 6, 2, 6, 10_000,
+                Instant.parse("2030-01-01T10:00:00Z"), Instant.parse("2030-01-01T11:00:00Z"), null, null,
+                List.of(new BlindLevelRequest(1, 10, 20, 0, 300, false)), "OMAHA");
+
+        TournamentResponse response = service.create(UUID.randomUUID(), request);
+
+        assertEquals("OMAHA", response.variant());
+    }
 }

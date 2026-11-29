@@ -17,7 +17,11 @@ public record TournamentHand(int format, long revision, UUID id, int number, int
 
     public record Stack(UUID userId, int chips) { }
 
-    public record Move(UUID userId, String requestId, ActionType action, int amount) { }
+    public record Move(UUID userId, String requestId, ActionType action, int amount, List<Integer> indices) {
+        public Move(UUID userId, String requestId, ActionType action, int amount) {
+            this(userId, requestId, action, amount, null);
+        }
+    }
 
     public BlindLevel appliedBlind(BlindLevel initial) { return format == 1 ? initial : blind; }
 }

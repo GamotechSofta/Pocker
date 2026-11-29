@@ -10,6 +10,7 @@ export type Participation = 'REGISTERED' | 'SEATED' | 'ACTIVE' | 'DISCONNECTED' 
 export interface TournamentCardData {
   id: string
   name: string
+  variant?: string | null
   banner: string | null
   status: TournamentStatus
   startMode: 'SIT_AND_GO' | 'SCHEDULED'
@@ -47,9 +48,10 @@ export interface TournamentDetails {
   serverTime: string
 }
 
-export function fetchTournaments(statuses: readonly TournamentStatus[], page: number, mine: boolean, signal: AbortSignal) {
+export function fetchTournaments(statuses: readonly TournamentStatus[], page: number, mine: boolean, signal: AbortSignal, variant?: string | null) {
   const params = new URLSearchParams({ page: String(page), size: '12' })
   if (statuses.length) params.set('status', statuses.join(','))
+  if (variant) params.set('variant', variant)
   return http<TournamentCatalogue>(`/api/tournaments${mine ? '/my' : ''}?${params}`, { signal })
 }
 

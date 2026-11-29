@@ -4,6 +4,19 @@ export type TournamentStatus = 'DRAFT' | 'REGISTRATION_OPEN' | 'REGISTRATION_CLO
 export type TournamentStartMode = 'SIT_AND_GO' | 'SCHEDULED';
 export type TournamentTableMode = 'SINGLE_TABLE' | 'MULTI_TABLE';
 export type TournamentVisibility = 'PUBLIC' | 'PRIVATE';
+export type TournamentVariant = 'TEXAS_HOLDEM' | 'OMAHA' | 'PINEAPPLE' | 'FIVE_CARD_DRAW' | 'RAZZ';
+
+export const TOURNAMENT_VARIANTS: { id: TournamentVariant; label: string }[] = [
+  { id: 'TEXAS_HOLDEM', label: "No-Limit Texas Hold'em" },
+  { id: 'OMAHA', label: 'Pot-Limit Omaha (PLO)' },
+  { id: 'PINEAPPLE', label: 'Pineapple Poker' },
+  { id: 'FIVE_CARD_DRAW', label: '5-Card Draw' },
+  { id: 'RAZZ', label: '7-Card Stud Razz' },
+];
+
+export function tournamentVariantLabel(variant?: string): string {
+  return TOURNAMENT_VARIANTS.find(v => v.id === variant)?.label || "No-Limit Texas Hold'em";
+}
 
 export interface BlindLevel {
   levelNumber: number;
@@ -19,6 +32,7 @@ export interface Tournament {
   name: string;
   description?: string;
   banner?: string;
+  variant?: TournamentVariant;
   startMode: TournamentStartMode;
   tableMode: TournamentTableMode;
   visibility: TournamentVisibility;
@@ -43,6 +57,7 @@ export interface TournamentInput {
   name: string;
   description: string;
   banner: string;
+  variant: TournamentVariant;
   startMode: TournamentStartMode;
   tableMode: TournamentTableMode;
   visibility: TournamentVisibility;

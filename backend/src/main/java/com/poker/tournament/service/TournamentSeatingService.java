@@ -86,7 +86,8 @@ public class TournamentSeatingService {
 
     private PokerTable prepareTable(MongoTemplate tx, Tournament tournament, List<TournamentEntrant> entrants,
                                     Map<UUID, User> players, TableConfig config, BlindLevel first, Instant now, int number) {
-        var table = PokerTable.prepareTournament(tournament.getId(), tournament.getCreatorId(), tournament.getName(), config, first, now, number);
+        var table = PokerTable.prepareTournament(tournament.getId(), tournament.getCreatorId(), tournament.getName(),
+                tournament.getVariant(), config, first, now, number);
         for (int seat = 0; seat < entrants.size(); seat++) {
             var entrant = entrants.get(seat);
             table.addPlayer(PokerTablePlayer.tournamentSeat(players.get(entrant.getUserId()), seat, config.startingChips()));

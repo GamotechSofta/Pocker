@@ -9,7 +9,7 @@ import {
 import { paths } from '@/constants/paths'
 import { lockedPokerVariant } from '@/config/variantApp'
 import { useTournamentQuery } from '@/hooks/useTournamentQuery'
-import { variantThemeFor } from '@/royal/pokerVariants'
+import { variantThemeFor, variantTitle } from '@/royal/pokerVariants'
 import { useProfileStore } from '@/royal/profileStore'
 import '@/styles/tournaments.css'
 
@@ -182,13 +182,14 @@ function Feedback({ busy, error, empty, refresh }: {
 }
 
 function TournamentCard({ tournament: t, now, back }: { tournament: TournamentCardData; now: string; back: string }) {
-  const cardTheme = variantThemeFor(lockedPokerVariant(), t.name)
+  const cardTheme = variantThemeFor(lockedPokerVariant() ?? t.variant, t.name)
+  const variantLabel = t.variant ? variantTitle(t.variant) : null
   return (
     <article className={`player-tournament-card${cardTheme ? ` cr-theme--${cardTheme}` : ''}`}>
       <Banner source={t.banner} />
       <div className="player-tournament-card-body">
         <div className="player-tournament-card-heading"><h2>{t.name}</h2><Status status={t.status} /></div>
-        <p className="player-tournament-meta">{startMode(t)} · {tableMode(t)} · Free play</p>
+        <p className="player-tournament-meta">{variantLabel ? `${variantLabel} · ` : ''}{startMode(t)} · {tableMode(t)} · Free play</p>
         <div className="player-tournament-card-stats">
           <span>{number(t.startingVirtualChips)} chips</span>
           <span><Users size={15} aria-hidden="true" /> {t.registeredCount}/{t.maximumEntrants} registered</span>
@@ -208,13 +209,14 @@ function TournamentCard({ tournament: t, now, back }: { tournament: TournamentCa
 }
 
 export function TournamentLobbyPage() {
+  const lockedVariant = lockedPokerVariant()
   const [params, setParams] = useSearchParams()
   const section = sections.find(item => item.key === params.get('section')) ?? sections[0]
   const requestedPage = Number(params.get('page'))
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage <= 2_147_483_647
     ? requestedPage : 0
-  const load = useCallback((signal: AbortSignal) => fetchTournaments(section.statuses, page, section.key === 'mine', signal),
-    [page, section])
+  const load = useCallback((signal: AbortSignal) => fetchTournaments(section.statuses, page, section.key === 'mine', signal, lockedVariant),
+    [lockedVariant, page, section])
   const query = useTournamentQuery(`${section.key}:${page}`, load)
   const back = params.size ? `${paths.tournaments}?${params.toString()}` : paths.tournaments
   const select = (key: string, nextPage = 0) => {
@@ -279,6 +281,7 @@ function TournamentInformation({ detail }: { detail: TournamentDetails }) {
     <section className="player-tournament-panel">
       <h2>Tournament information</h2>
       <dl className="player-tournament-facts">
+        {t.variant && <div><dt>Variant</dt><dd>{variantTitle(t.variant)}</dd></div>}
         <div><dt>Format</dt><dd>{startMode(t)} · {tableMode(t)}</dd></div>
         <div><dt>Access</dt><dd>{t.visibility === 'PUBLIC' ? 'Public' : 'Private · authorized entrant'}</dd></div>
         <div><dt>Entry</dt><dd>Free play</dd></div>
@@ -365,7 +368,7 @@ function RegistrationConfirmation({ tournament: t, invitation, code, back, close
       <h2 id="confirm-registration-title">Confirm registration</h2>
       <p>{t.name}</p>
       {invitation?.description && <p>{invitation.description}</p>}
-      <p>{startMode(t)} · {tableMode(t)} · Free entry</p>
+      <p>{t.variant ? `${variantTitle(t.variant)} · ` : ''}{startMode(t)} · {tableMode(t)} · Free entry</p>
       {invitation && <p>{invitation.seatsPerTable} seats per table</p>}
       <p>{number(t.startingVirtualChips)} configured virtual chips · Freeze-out, no rebuy or add-on</p>
       <p>{t.registeredCount}/{t.maximumEntrants} registered · {startTime(t)}</p>
@@ -408,6 +411,7 @@ export function TournamentDetailsPage() {
 
   return (
     <TournamentFrame title={t?.name ?? 'Tournament details'} back={back} backLabel="Back to tournaments"
+      theme={variantThemeFor(lockedPokerVariant() ?? t?.variant, t?.name)}
       actions={<Refresh busy={query.busy} onClick={query.refresh} />}>
       <Feedback busy={query.busy && !detail} error={query.error} refresh={query.refresh} />
       {detail && t && (
@@ -602,7 +606,7 @@ export function TournamentWaitingRoomPage() {
       title="Waiting Room"
       back={back}
       backLabel="Back to Lobby"
-      theme={variantThemeFor(lockedPokerVariant(), t?.name)}
+      theme={variantThemeFor(lockedPokerVariant() ?? t?.variant, t?.name)}
       actions={<Refresh busy={query.busy} onClick={query.refresh} />}
     >
       <Feedback busy={query.busy && !room} error={query.error} refresh={query.refresh} />

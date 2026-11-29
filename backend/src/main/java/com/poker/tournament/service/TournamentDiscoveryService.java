@@ -2,6 +2,7 @@ package com.poker.tournament.service;
 
 import com.poker.entity.User;
 import com.poker.exception.ApiException;
+import com.poker.game.variants.TexasHoldemVariant;
 import com.poker.repository.UserRepository;
 import com.poker.tournament.dto.TournamentDiscovery;
 import com.poker.tournament.entity.Tournament;
@@ -55,10 +56,15 @@ public class TournamentDiscoveryService {
     }
 
     public TournamentDiscovery.Catalogue list(UUID viewer, List<TournamentStatus> filter, int page, int size, boolean mine) {
+        return list(viewer, filter, null, page, size, mine);
+    }
+
+    public TournamentDiscovery.Catalogue list(UUID viewer, List<TournamentStatus> filter, String variant, int page, int size, boolean mine) {
         if (page < 0 || size < 1 || size > 50) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR",
                     "Page must be nonnegative and size must be between 1 and 50.");
         }
+        String normalizedVariant = normalizeVariantFilter(variant);
         Instant now = Instant.now();
         var paging = PageRequest.of(page, size, CATALOGUE_ORDER);
         Set<TournamentStatus> statuses = new HashSet<>(PUBLISHED);
@@ -75,9 +81,21 @@ public class TournamentDiscoveryService {
         if (mine) {
             var ids = entrants.findByUserIdAndStatusNot(viewer, CANCELLED).stream()
                     .map(TournamentEntrant::getTournamentId).toList();
-            found = ids.isEmpty() ? Page.empty(paging) : tournaments.findByIdInAndStatusIn(ids, statuses, paging);
-        } else {
+            if (ids.isEmpty()) {
+                found = Page.empty(paging);
+            } else if (normalizedVariant == null) {
+                found = tournaments.findByIdInAndStatusIn(ids, statuses, paging);
+            } else if (TexasHoldemVariant.NAME.equals(normalizedVariant)) {
+                found = tournaments.findHoldemByIdInAndStatusIn(ids, statuses, paging);
+            } else {
+                found = tournaments.findByIdInAndStatusInAndVariant(ids, statuses, normalizedVariant, paging);
+            }
+        } else if (normalizedVariant == null) {
             found = tournaments.findByVisibilityAndStatusIn(TournamentVisibility.PUBLIC, statuses, paging);
+        } else if (TexasHoldemVariant.NAME.equals(normalizedVariant)) {
+            found = tournaments.findHoldemByVisibilityAndStatusIn(TournamentVisibility.PUBLIC, statuses, paging);
+        } else {
+            found = tournaments.findByVisibilityAndStatusInAndVariant(TournamentVisibility.PUBLIC, statuses, normalizedVariant, paging);
         }
         if (found.isEmpty()) {
             return new TournamentDiscovery.Catalogue(List.of(), page, size, found.getTotalElements(), found.getTotalPages(), now);
@@ -143,7 +161,18 @@ public class TournamentDiscoveryService {
                 t.getStartMode(), t.getTableMode(), t.getVisibility(), t.getMinimumEntrants(), t.getMaximumEntrants(),
                 t.getStartingVirtualChips(), registeredCount, t.getRegistrationOpeningAt(), t.getRegistrationClosingAt(),
                 t.getScheduledStartAt(), participation, position, t.getStatus() == TournamentStatus.PAUSED
-                        && t.getStandings() != null && t.getStandings().candidate() != null);
+                        && t.getStandings() != null && t.getStandings().candidate() != null, t.getVariant());
+    }
+
+    private static String normalizeVariantFilter(String variant) {
+        if (variant == null || variant.isBlank()) {
+            return null;
+        }
+        try {
+            return Tournament.normalizeVariant(variant);
+        } catch (IllegalArgumentException invalid) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", invalid.getMessage());
+        }
     }
 
     static String safeBanner(String banner) {

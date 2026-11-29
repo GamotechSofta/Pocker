@@ -2,11 +2,13 @@ package com.poker.tournament.entity;
 
 import com.poker.entity.BaseDocument;
 import com.poker.game.model.GameMode;
+import com.poker.game.variants.TexasHoldemVariant;
+import com.poker.game.variants.Variants;
 import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.time.Instant;
-import java.util.Set;
+import java.util.Locale;
 import java.util.UUID;
 
 @Document(collection = "tournaments")
@@ -15,6 +17,7 @@ public class Tournament extends BaseDocument {
     private String name;
     private String description;
     private String banner;
+    private String variant = TexasHoldemVariant.NAME;
     private TournamentStartMode startMode;
     private TournamentTableMode tableMode;
     private TournamentVisibility visibility;
@@ -60,10 +63,34 @@ public class Tournament extends BaseDocument {
             String privateInviteCode,
             UUID creatorId
     ) {
+        this(name, description, banner, startMode, tableMode, visibility, maximumEntrants, minimumEntrants,
+                seatsPerTable, startingVirtualChips, registrationOpeningAt, registrationClosingAt, scheduledStartAt,
+                privateInviteCode, creatorId, TexasHoldemVariant.NAME);
+    }
+
+    public Tournament(
+            String name,
+            String description,
+            String banner,
+            TournamentStartMode startMode,
+            TournamentTableMode tableMode,
+            TournamentVisibility visibility,
+            int maximumEntrants,
+            int minimumEntrants,
+            int seatsPerTable,
+            long startingVirtualChips,
+            Instant registrationOpeningAt,
+            Instant registrationClosingAt,
+            Instant scheduledStartAt,
+            String privateInviteCode,
+            UUID creatorId,
+            String variant
+    ) {
         ensureId();
         this.name = name;
         this.description = description;
         this.banner = banner;
+        this.variant = normalizeVariant(variant);
         this.startMode = startMode;
         this.tableMode = tableMode;
         this.visibility = visibility;
@@ -77,6 +104,15 @@ public class Tournament extends BaseDocument {
         this.privateInviteCode = privateInviteCode;
         this.creatorId = creatorId;
         validateConfiguration();
+    }
+
+    public static String normalizeVariant(String value) {
+        if (value == null || value.isBlank()) {
+            return TexasHoldemVariant.NAME;
+        }
+        String normalized = value.trim().toUpperCase(Locale.ROOT);
+        Variants.create(normalized);
+        return normalized;
     }
 
     public void validateConfiguration() {
@@ -156,6 +192,7 @@ public class Tournament extends BaseDocument {
     public String getName() { return name; }
     public String getDescription() { return description; }
     public String getBanner() { return banner; }
+    public String getVariant() { return variant == null || variant.isBlank() ? TexasHoldemVariant.NAME : normalizeVariant(variant); }
     public TournamentStartMode getStartMode() { return startMode; }
     public TournamentTableMode getTableMode() { return tableMode; }
     public TournamentVisibility getVisibility() { return visibility; }

@@ -11,12 +11,21 @@ import {
   TournamentTableAssignmentModel,
   ITournament,
   TournamentStatus,
+  TournamentVariant,
 } from '../models/TournamentModels';
 import { AuditLog } from '../models/AuditLog';
 import { AdminAuthRequest } from '../middleware/authMiddleware';
 
 const STATUSES: TournamentStatus[] = ['DRAFT', 'REGISTRATION_OPEN', 'REGISTRATION_CLOSED', 'STARTING', 'RUNNING', 'PAUSED', 'COMPLETED', 'CANCELLED'];
+const VARIANTS: TournamentVariant[] = ['TEXAS_HOLDEM', 'OMAHA', 'PINEAPPLE', 'FIVE_CARD_DRAW', 'RAZZ'];
 class ConfigurationError extends Error {}
+
+function normalizeVariant(value: unknown): TournamentVariant {
+  if (value === undefined || value === null || String(value).trim() === '') return 'TEXAS_HOLDEM';
+  const normalized = String(value).trim().toUpperCase() as TournamentVariant;
+  if (!VARIANTS.includes(normalized)) throw new ConfigurationError('Variant must be TEXAS_HOLDEM, OMAHA, PINEAPPLE, FIVE_CARD_DRAW, or RAZZ.');
+  return normalized;
+}
 
 function responseError(res: Response, status: number, message: string, details?: unknown): void {
   res.status(status).json({ success: false, message, ...(details ? { details } : {}) });
@@ -32,7 +41,7 @@ function standardUuid(value: any): string | undefined {
 
 function serializeTournament(tournament: ITournament & { toObject?: (options: { getters: boolean; virtuals: boolean }) => Record<string, unknown> }): Record<string, unknown> {
   const raw = tournament.toObject ? tournament.toObject({ getters: true, virtuals: false }) : { ...tournament };
-  return { ...raw, id: idOf(tournament._id), _id: undefined };
+  return { ...raw, variant: (raw.variant as string) || 'TEXAS_HOLDEM', id: idOf(tournament._id), _id: undefined };
 }
 
 function parseDate(value: unknown, field: string): Date | undefined {
@@ -48,6 +57,7 @@ function validateConfiguration(input: Record<string, any>): void {
   const seats = Number(input.seatsPerTable);
   const chips = Number(input.startingVirtualChips);
   if (typeof input.name !== 'string' || !input.name.trim() || input.name.trim().length > 100) throw new ConfigurationError('Tournament name is required and must be at most 100 characters.');
+  normalizeVariant(input.variant);
   if (input.description && String(input.description).length > 2000) throw new ConfigurationError('Description cannot exceed 2000 characters.');
   if (input.banner && String(input.banner).length > 512) throw new ConfigurationError('Banner reference cannot exceed 512 characters.');
   if (!['SIT_AND_GO', 'SCHEDULED'].includes(input.startMode)) throw new ConfigurationError('Start mode must be SIT_AND_GO or SCHEDULED.');
@@ -115,6 +125,7 @@ export async function createTournament(req: AdminAuthRequest, res: Response): Pr
     const creatorId = body.creatorId || randomUUID();
     const configuration = {
       name: String(body.name).trim(), description: body.description, banner: body.banner,
+      variant: normalizeVariant(body.variant),
       startMode: body.startMode, tableMode: body.tableMode, visibility: body.visibility, gameMode: 'TOURNAMENT',
       maximumEntrants: Number(body.maximumEntrants), minimumEntrants: Number(body.minimumEntrants),
       seatsPerTable: Number(body.seatsPerTable), startingVirtualChips: Number(body.startingVirtualChips),
@@ -144,6 +155,14 @@ export async function listTournaments(req: Request, res: Response): Promise<void
     const pageSize = Math.min(100, Math.max(1, Math.floor(Number(req.query.pageSize)) || 20));
     const query: Record<string, any> = {};
     if (typeof req.query.status === 'string' && STATUSES.includes(req.query.status as TournamentStatus)) query.status = req.query.status;
+    if (typeof req.query.variant === 'string' && VARIANTS.includes(req.query.variant.trim().toUpperCase() as TournamentVariant)) {
+      const requestedVariant = req.query.variant.trim().toUpperCase();
+      if (requestedVariant === 'TEXAS_HOLDEM') {
+        query.$or = [{ variant: 'TEXAS_HOLDEM' }, { variant: null }, { variant: { $exists: false } }];
+      } else {
+        query.variant = requestedVariant;
+      }
+    }
     if (typeof req.query.startMode === 'string') query.startMode = req.query.startMode;
     if (typeof req.query.tableMode === 'string') query.tableMode = req.query.tableMode;
     if (typeof req.query.visibility === 'string') query.visibility = req.query.visibility;
@@ -167,6 +186,7 @@ export async function listTournaments(req: Request, res: Response): Promise<void
     const entrantCounts = new Map(entrants.map(row => [standardUuid(row._id), row.count]));
     const tournaments = tournamentRows.map(tournament => ({
       ...tournament,
+      variant: tournament.variant || 'TEXAS_HOLDEM',
       id: standardUuid(tournament._id),
       _id: undefined,
       registeredCount: entrantCounts.get(standardUuid(tournament._id)) ?? 0,
@@ -183,7 +203,7 @@ export async function getTournament(req: Request, res: Response): Promise<void> 
     if (!tournament) return responseError(res, 404, 'Tournament not found.');
     const schedule = await TournamentBlindScheduleModel.findOne({ tournamentId: tournament._id }).lean();
     const registeredPlayers = await TournamentEntrantModel.countDocuments({ tournamentId: tournament._id, status: { $ne: 'CANCELLED' } });
-    res.json({ success: true, tournament: { ...tournament, id: idOf(tournament._id), _id: undefined }, schedule, registeredPlayers });
+    res.json({ success: true, tournament: { ...tournament, variant: tournament.variant || 'TEXAS_HOLDEM', id: idOf(tournament._id), _id: undefined }, schedule, registeredPlayers });
   } catch (err: any) {
     responseError(res, 400, 'Invalid tournament ID.');
   }
@@ -196,13 +216,13 @@ export async function updateTournament(req: AdminAuthRequest, res: Response): Pr
     if (tournament.status !== 'DRAFT') return responseError(res, 409, 'Only draft tournaments can be edited.');
     const body = { ...req.body, ...(req.body.visibility === 'PRIVATE' && !req.body.privateInviteCode ? { privateInviteCode: await uniqueInviteCode() } : {}) };
     validateConfiguration({ ...tournament.toObject(), ...body });
-    const allowed = ['name', 'description', 'banner', 'startMode', 'tableMode', 'visibility', 'maximumEntrants', 'minimumEntrants', 'seatsPerTable', 'startingVirtualChips', 'registrationOpeningAt', 'registrationClosingAt', 'scheduledStartAt', 'privateInviteCode'];
+    const allowed = ['name', 'description', 'banner', 'variant', 'startMode', 'tableMode', 'visibility', 'maximumEntrants', 'minimumEntrants', 'seatsPerTable', 'startingVirtualChips', 'registrationOpeningAt', 'registrationClosingAt', 'scheduledStartAt', 'privateInviteCode'];
     const changes: Record<string, unknown> = {};
     const unset: Record<string, 1> = {};
     for (const field of allowed) {
       if (!Object.prototype.hasOwnProperty.call(body, field)) continue;
       const isDate = ['registrationOpeningAt', 'registrationClosingAt', 'scheduledStartAt'].includes(field);
-      const value = isDate ? parseDate(body[field], field) : body[field];
+      const value = isDate ? parseDate(body[field], field) : field === 'variant' ? normalizeVariant(body[field]) : body[field];
       if (value === undefined) unset[field] = 1;
       else changes[field] = value;
     }

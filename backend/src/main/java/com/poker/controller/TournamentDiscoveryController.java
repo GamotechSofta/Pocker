@@ -28,17 +28,19 @@ public class TournamentDiscoveryController {
     @GetMapping
     public ResponseEntity<TournamentDiscovery.Catalogue> list(@AuthenticationPrincipal Jwt jwt,
             @RequestParam(required = false) List<TournamentStatus> status,
+            @RequestParam(required = false) String variant,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "12") int size) {
-        return privateResponse(discovery.list(UUID.fromString(jwt.getSubject()), status, page, size, false));
+        return privateResponse(discovery.list(UUID.fromString(jwt.getSubject()), status, variant, page, size, false));
     }
 
     @GetMapping("/my")
     public ResponseEntity<TournamentDiscovery.Catalogue> mine(@AuthenticationPrincipal Jwt jwt,
             @RequestParam(required = false) List<TournamentStatus> status,
+            @RequestParam(required = false) String variant,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "12") int size) {
-        return privateResponse(discovery.list(UUID.fromString(jwt.getSubject()), status, page, size, true));
+        return privateResponse(discovery.list(UUID.fromString(jwt.getSubject()), status, variant, page, size, true));
     }
 
     @GetMapping("/{id}")

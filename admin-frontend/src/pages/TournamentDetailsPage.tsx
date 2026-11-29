@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Ban, CheckCircle, RefreshCw, Trophy } from 'lucide-react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { cancelTournament, getTournament, listEntrants, publishTournament } from '../api/tournaments';
+import { cancelTournament, getTournament, listEntrants, publishTournament, tournamentVariantLabel } from '../api/tournaments';
 import { TournamentClockPanel } from '../components/TournamentClockPanel';
 import { TournamentLeaderboardPanel } from '../components/TournamentLeaderboardPanel';
 import { TournamentTablesPanel } from '../components/TournamentTablesPanel';
@@ -55,7 +55,7 @@ export const TournamentDetailsPage: React.FC = () => {
   return <div>
     <div className="admin-page-header"><div><Link className="back-link" to="/tournaments"><ArrowLeft size={14} /> Tournament Management</Link><div className="admin-title-row"><Trophy size={19} color="var(--accent-gold)" /><h1>{tournament.name}</h1><span className={`badge status-${String(tournament.status).toLowerCase()}`}>{tournament.status}</span></div><p>{tournament.description || 'No description provided.'}</p></div><div className="admin-actions"><button className="btn" onClick={() => { setNotice(undefined); void load(); }} disabled={loading}><RefreshCw size={13} /> Refresh</button>{tournament.status === 'DRAFT' && <Link className="btn" to={`/tournaments/${id}/edit`}>Edit Draft</Link>}{tournament.status === 'DRAFT' && <button className="btn btn-primary" onClick={() => void transition('publish')} disabled={working}><CheckCircle size={14} /> Publish</button>}{['DRAFT', 'REGISTRATION_OPEN', 'REGISTRATION_CLOSED', 'STARTING'].includes(tournament.status) && <button className="btn btn-danger" onClick={() => void transition('cancel')} disabled={working}><Ban size={14} /> Cancel</button>}</div></div>
     {(error || notice) && <div className="admin-error" role="alert">{error || notice}</div>}
-    <div className="detail-summary"><span><strong>{tournament.startMode}</strong> start</span><span><strong>{tournament.tableMode}</strong></span><span><strong>{tournament.visibility}</strong> visibility</span><span><strong>{data.registeredPlayers || 0}/{tournament.maximumEntrants}</strong> registered</span><span><strong>{Math.max(0, tournament.maximumEntrants - (data.registeredPlayers || 0))}</strong> seats available</span><span><strong>{Number(tournament.startingVirtualChips).toLocaleString()}</strong> chips/player</span></div>
+    <div className="detail-summary"><span><strong>{tournamentVariantLabel(tournament.variant)}</strong> variant</span><span><strong>{tournament.startMode}</strong> start</span><span><strong>{tournament.tableMode}</strong></span><span><strong>{tournament.visibility}</strong> visibility</span><span><strong>{data.registeredPlayers || 0}/{tournament.maximumEntrants}</strong> registered</span><span><strong>{Math.max(0, tournament.maximumEntrants - (data.registeredPlayers || 0))}</strong> seats available</span><span><strong>{Number(tournament.startingVirtualChips).toLocaleString()}</strong> chips/player</span></div>
     <section className="form-panel" aria-label="Tournament initialization" style={{ marginBottom: 14 }}>
       <h2>Tournament initialization</h2>
       <p>{tournament.status === 'COMPLETED' ? 'Completed · Tables closed' : tournament.status === 'CANCELLED' ? 'Cancelled' : tournament.status === 'RUNNING' ? 'Gameplay active'
