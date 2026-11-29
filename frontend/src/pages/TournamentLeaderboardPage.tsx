@@ -22,17 +22,23 @@ export function LeaderboardRows({ data }: { data: TournamentLeaderboard }) {
   const rows = data.rows.filter(row => filter === 'All players' ||
     (filter === 'Active players' ? row.activeStanding !== null : row.finishPosition !== null))
   return <div className="tournament-standings">
+    <div className="tournament-standings-kpis">
+      <div><span>Active</span><strong>{stats.activePlayers} / {stats.totalEntrants}</strong></div>
+      <div><span>Eliminated</span><strong>{stats.eliminatedPlayers}</strong></div>
+      <div><span>Blind level</span><strong>{stats.scheduledBlindLevel !== null ? `Level ${stats.scheduledBlindLevel}` : '—'}</strong></div>
+      <div><span>Avg. stack</span><strong>{stats.averageActiveStack !== null ? format.format(stats.averageActiveStack) : '—'}</strong></div>
+    </div>
     <p className="tournament-standings-summary">
       {stats.activePlayers} active · {stats.eliminatedPlayers} eliminated · {stats.totalEntrants} entrants
       {stats.scheduledBlindLevel !== null && ` · Level ${stats.scheduledBlindLevel}`}
       {stats.averageActiveStack !== null && ` · Avg. ${format.format(stats.averageActiveStack)}`}
       {data.activeTables != null && data.activeTables > 1 && ` · ${data.activeTables} tables`}
     </p>
-    {data.finalTablePreparing && <p role="status">Final table preparing</p>}
+    {data.finalTablePreparing && <p className="tournament-standing-ready" role="status">Final table preparing…</p>}
     {data.finalTableNumber != null && <p className="tournament-standing-ready">Final Table · Table {data.finalTableNumber}</p>}
     {data.candidateEntrantId && <p className="tournament-standing-ready" role="status">Awaiting finalization · one player remains</p>}
     {data.reviewRequired && <p role="status">Historical finishing positions require review.</p>}
-    <p className="tournament-standings-caption">Settled stacks · {stats.completedHands} completed {stats.completedHands === 1 ? 'hand' : 'hands'}</p>
+    <p className="tournament-standings-caption">Settled stacks · {stats.completedHands} completed {stats.completedHands === 1 ? 'hand' : 'hands'} · Provisional rank updates after every settled hand</p>
     <div className="tournament-standings-filters" aria-label="Filter leaderboard">
       {(['All players', 'Active players', 'Eliminated players'] as const).map(label =>
         <button key={label} type="button" aria-pressed={filter === label} onClick={() => setFilter(label)}>{label}</button>)}
@@ -86,7 +92,7 @@ export function TournamentLeaderboardPage({ elimination = false }: { elimination
         {data && !eliminated && <Link className="player-tournament-button player-tournament-secondary" to={paths.tournament(data.tournamentId)}>Tournament details</Link>}
       </header>
       {query.busy && !data && <p role="status">Loading tournament standings…</p>}
-      {query.error && <p role="alert">{data && 'Standings may be stale. '}{query.error} <button type="button" onClick={query.refresh}>Try again</button></p>}
+      {query.error && <p className="player-tournament-note player-tournament-error" role="alert">{data && 'Standings may be stale. '}{query.error} <button type="button" className="player-tournament-button player-tournament-secondary" onClick={query.refresh}>Try again</button></p>}
       {data && <section className="player-tournament-panel tournament-standing-card" aria-label={eliminated ? 'Elimination result' : 'Live Leaderboard'}>
         {eliminated ? <>
           <Medal aria-hidden="true" />

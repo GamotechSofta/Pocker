@@ -172,12 +172,12 @@ export function TournamentHistoryPage() {
     {data && (data.rows.length ? <ul className="tournament-history-list">
       {data.rows.map(row => {
         const rowTheme = variantThemeFor(lockedPokerVariant(), row.tournamentName)
-        return <li key={row.tournamentId} className={`player-tournament-panel${rowTheme ? ` cr-theme--${rowTheme}` : ''}`}>
+        return <li key={row.tournamentId} className={`player-tournament-panel tournament-history-item${rowTheme ? ` cr-theme--${rowTheme}` : ''}`}>
           <HistoryBanner source={row.banner} />
-          <div><h2>{row.tournamentName}</h2>
+          <div className="tournament-history-copy"><h2>{row.tournamentName}</h2>
             <p>{format(row)} · {row.entrantCount} entrants</p>
             <p>Final #{row.position} · {row.participationStatus === 'ELIMINATED' ? 'Eliminated' : 'Champion'} · {date(row.completedAt)}</p></div>
-          <Link className="player-tournament-button" to={paths.tournamentResults(row.tournamentId)}>View Results</Link>
+          <Link className="player-tournament-button tournament-history-cta" to={paths.tournamentResults(row.tournamentId)}>View Results</Link>
         </li>
       })}
     </ul> : <p className="player-tournament-note">{stats?.completed === 0 ? 'You have no completed tournaments yet.' : 'No completed tournaments match this filter.'}</p>)}

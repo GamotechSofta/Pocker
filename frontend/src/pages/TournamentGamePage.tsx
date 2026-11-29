@@ -2,9 +2,11 @@ import { useCallback, useEffect, useState } from 'react'
 import { ArrowRightLeft, Trophy } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { lockedPokerVariant } from '@/config/variantApp'
 import { fetchTournamentAssignment, type TournamentAssignment } from '@/api/tournaments'
 import { paths } from '@/constants/paths'
 import { useTournamentQuery } from '@/hooks/useTournamentQuery'
+import { variantThemeFor } from '@/royal/pokerVariants'
 import { newerAssignment, useGameStore } from '@/store/gameStore'
 import { GamePage } from './GamePage'
 import '@/styles/tournaments.css'
@@ -60,7 +62,9 @@ export function TournamentGamePage() {
   const scheduled = clock?.tournamentId === id ? clock.scheduled : assignment?.scheduledBlind
   const stats = standings?.tournamentId === id ? standings : null
 
-  if (!assignment) return <main className="player-tournament-frame">
+  const overlayTheme = variantThemeFor(lockedPokerVariant(), assignment?.tournamentName) ?? 'emerald'
+
+  if (!assignment) return <main className={`player-tournament-frame cr-theme--${overlayTheme}`}>
     <div className="player-tournament-shell">
       <p className="player-tournament-note" role={query.error ? 'alert' : 'status'}>{query.error ?? 'Checking tournament assignment…'}</p>
       {query.error && <Link className="player-tournament-button" to={paths.tournaments}>Back to Lobby</Link>}
@@ -72,7 +76,7 @@ export function TournamentGamePage() {
     {!target && <div className="tournament-board-wrapper" inert={Boolean(transition)}>
       <GamePage key={gameId} tournament assignment={assignment} />
     </div>}
-    {transition && assignment && createPortal(<div className="tournament-transfer-overlay">
+    {transition && assignment && createPortal(<div className={`tournament-transfer-overlay cr-theme--${overlayTheme}`}>
       <section className="player-tournament-panel tournament-transfer-card" role="dialog" aria-modal="true" aria-label={headline} aria-live="polite">
         {enteringFinal ? <Trophy aria-hidden="true" /> : <ArrowRightLeft aria-hidden="true" />}
         <h1>{headline}</h1>
@@ -90,7 +94,7 @@ export function TournamentGamePage() {
         <p role="status">{recovery ? 'Gameplay is paused while the assignment is reviewed.'
           : transfer?.status === 'DESTINATION_RESERVED' ? 'Your destination seat is reserved.'
             : waiting ? 'Waiting for open hands to settle.' : 'Your seat is ready.'}</p>
-        {query.error && <p role="alert">{query.error} <button type="button" onClick={query.refresh}>Try again</button></p>}
+        {query.error && <p className="player-tournament-note player-tournament-error" role="alert">{query.error} <button type="button" className="player-tournament-button player-tournament-secondary" onClick={query.refresh}>Try again</button></p>}
         {!waiting && <button className="player-tournament-button" type="button" onClick={join}>Continue to table</button>}
       </section>
     </div>, document.body)}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, LockKeyhole, RefreshCw, Trophy, Users } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CheckCircle2, LockKeyhole, RefreshCw, Trophy, Users } from 'lucide-react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ApiRequestError } from '@/api/errors'
 import {
@@ -9,7 +9,7 @@ import {
 import { paths } from '@/constants/paths'
 import { lockedPokerVariant } from '@/config/variantApp'
 import { useTournamentQuery } from '@/hooks/useTournamentQuery'
-import { variantThemeFor, variantTitle } from '@/royal/pokerVariants'
+import { POKER_VARIANT_ART, variantThemeFor, variantTitle } from '@/royal/pokerVariants'
 import { useProfileStore } from '@/royal/profileStore'
 import '@/styles/tournaments.css'
 
@@ -64,10 +64,16 @@ function registrationError(error: unknown) {
   return 'Could not connect to the tournament service. Please try again.'
 }
 
+function blindDuration(seconds: number) {
+  if (seconds >= 60 && seconds % 60 === 0) return `${seconds / 60} min`
+  if (seconds > 60) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`
+  return `${seconds} sec`
+}
+
 function startTime(tournament: TournamentCardData) {
   return tournament.startMode === 'SCHEDULED' && tournament.scheduledStartAt
-    ? date(tournament.scheduledStartAt)
-    : `Auto-start threshold: ${tournament.minimumEntrants} players`
+    ? `Starts ${date(tournament.scheduledStartAt)}`
+    : `Starts automatically when ${tournament.maximumEntrants} join`
 }
 
 function registrationTime(tournament: TournamentCardData, now: string) {
@@ -120,13 +126,18 @@ function TournamentFrame({ title, back, backLabel, actions, theme, children }: {
   )
 }
 
-function Banner({ source }: { source: string | null }) {
+function Banner({ source, variant }: { source: string | null; variant?: string | null }) {
   const [failedSource, setFailedSource] = useState<string>()
+  const art = POKER_VARIANT_ART.find((item) => item.id === variant)
   return (
     <div className="player-tournament-banner" aria-hidden="true">
-      {source && failedSource !== source
-        ? <img src={source} alt="" referrerPolicy="no-referrer" loading="lazy" onError={() => setFailedSource(source)} />
-        : <Trophy size={34} strokeWidth={1.4} />}
+      {source && failedSource !== source ? (
+        <img src={source} alt="" referrerPolicy="no-referrer" loading="lazy" onError={() => setFailedSource(source)} />
+      ) : art ? (
+        <img className="player-tournament-banner-card" src={art.image} alt="" loading="lazy" />
+      ) : (
+        <Trophy size={34} strokeWidth={1.4} />
+      )}
     </div>
   )
 }
@@ -143,16 +154,53 @@ function Refresh({ busy, onClick }: { busy: boolean; onClick: () => void }) {
   )
 }
 
-function TournamentLobbyIntro() {
+function TournamentJourney({ step }: { step: 1 | 2 | 3 }) {
+  const items = [
+    { num: 1, title: 'Seat Reserved', copy: 'Free entry locked' },
+    { num: 2, title: 'Players Joining', copy: 'Table fills up' },
+    { num: 3, title: 'Auto-Seat & Play', copy: 'Opens live table' },
+  ]
+  return (
+    <ol className="player-tournament-steps" aria-label="Tournament progress">
+      {items.map((item) => {
+        const done = step > item.num
+        const active = step === item.num
+        return (
+          <li key={item.num} className={done ? 'is-done' : active ? 'is-active' : ''}>
+            <span className="player-tournament-step-dot">
+              {done ? <CheckCircle2 size={15} aria-hidden="true" /> : item.num}
+            </span>
+            <div>
+              <strong>{item.title}</strong>
+              <small>{item.copy}</small>
+            </div>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+function TournamentLobbyIntro({ lockedVariant }: { lockedVariant?: string | null }) {
+  const lockedTitle = lockedVariant ? variantTitle(lockedVariant) : null
   return (
     <section className="player-tournament-hero" aria-labelledby="tournament-hero-title">
       <div className="player-tournament-hero-icon" aria-hidden="true">
         <Trophy size={30} strokeWidth={1.6} />
       </div>
       <div>
-        <span className="player-tournament-hero-eyebrow">Royal Poker Events</span>
-        <h2 id="tournament-hero-title">Tournament Arena</h2>
-        <p>Compete for the final table, track every blind level, and play your way to the championship.</p>
+        <span className="player-tournament-hero-eyebrow">
+          {lockedTitle ? `Royal Poker · ${lockedTitle}` : 'Royal Poker Events'}
+        </span>
+        <h2 id="tournament-hero-title">
+          {lockedTitle ? `${lockedTitle} Tournaments` : 'Tournament Arena'}
+        </h2>
+        <p>Join a free-entry freeze-out event, start with equal virtual chips, and outlast the table as blinds rise.</p>
+        <div className="player-tournament-guide" aria-label="How tournaments work">
+          <span>1. Reserve seat free</span>
+          <span>2. Auto-opens when full</span>
+          <span>3. Last player wins #1</span>
+        </div>
       </div>
     </section>
   )
@@ -184,21 +232,29 @@ function Feedback({ busy, error, empty, refresh }: {
 function TournamentCard({ tournament: t, now, back }: { tournament: TournamentCardData; now: string; back: string }) {
   const cardTheme = variantThemeFor(lockedPokerVariant() ?? t.variant, t.name)
   const variantLabel = t.variant ? variantTitle(t.variant) : null
+  const openSeats = Math.max(0, t.maximumEntrants - t.registeredCount)
   return (
     <article className={`player-tournament-card${cardTheme ? ` cr-theme--${cardTheme}` : ''}`}>
-      <Banner source={t.banner} />
+      <Banner source={t.banner} variant={t.variant ?? lockedPokerVariant()} />
       <div className="player-tournament-card-body">
-        <div className="player-tournament-card-heading"><h2>{t.name}</h2><Status status={t.status} /></div>
-        <p className="player-tournament-meta">{variantLabel ? `${variantLabel} · ` : ''}{startMode(t)} · {tableMode(t)} · Free play</p>
+        <div className="player-tournament-card-top">
+          {variantLabel && <span className="player-tournament-variant-chip">{variantLabel}</span>}
+          <Status status={t.status} />
+        </div>
+        <div className="player-tournament-card-heading"><h2>{t.name}</h2></div>
+        <p className="player-tournament-meta">{startMode(t)} · {tableMode(t)} · Free entry</p>
         <div className="player-tournament-card-stats">
-          <span>{number(t.startingVirtualChips)} chips</span>
-          <span><Users size={15} aria-hidden="true" /> {t.registeredCount}/{t.maximumEntrants} registered</span>
+          <span>{number(t.startingVirtualChips)} stack</span>
+          <span>
+            <Users size={15} aria-hidden="true" /> {t.registeredCount}/{t.maximumEntrants}
+            {t.status === 'REGISTRATION_OPEN' && openSeats > 0 ? ` (${openSeats} left)` : ''}
+          </span>
         </div>
         <progress aria-label="Registration capacity" max={t.maximumEntrants} value={t.registeredCount} />
-        <p className="player-tournament-meta">{registrationTime(t, now)}<br />{startTime(t)}</p>
-        {t.participationStatus && <p className="player-tournament-meta">Your entry · {participationLabel(t)}</p>}
+        <p className="player-tournament-meta">{startTime(t)}<br />{registrationTime(t, now)}</p>
+        {t.participationStatus && <p className="player-tournament-entry-badge">Your entry · {participationLabel(t)}</p>}
         <Link className="player-tournament-button player-tournament-view" to={paths.tournament(t.id)} state={{ back }}>
-          View tournament <ArrowRight size={16} aria-hidden="true" />
+          View &amp; Join <ArrowRight size={16} aria-hidden="true" />
         </Link>
         {['RUNNING', 'PAUSED'].includes(t.status) && <StandingsLink id={t.id} />}
         {t.status === 'COMPLETED' && <Link className="player-tournament-button player-tournament-secondary" to={paths.tournamentResults(t.id)}>View Results</Link>}
@@ -212,39 +268,63 @@ export function TournamentLobbyPage() {
   const lockedVariant = lockedPokerVariant()
   const [params, setParams] = useSearchParams()
   const section = sections.find(item => item.key === params.get('section')) ?? sections[0]
+  const selectedVariant = !lockedVariant ? (POKER_VARIANT_ART.find(v => v.id === params.get('variant'))?.id ?? '') : ''
+  const activeVariant = lockedVariant ?? (selectedVariant || null)
   const requestedPage = Number(params.get('page'))
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage <= 2_147_483_647
     ? requestedPage : 0
-  const load = useCallback((signal: AbortSignal) => fetchTournaments(section.statuses, page, section.key === 'mine', signal, lockedVariant),
-    [lockedVariant, page, section])
-  const query = useTournamentQuery(`${section.key}:${page}`, load)
+  const load = useCallback((signal: AbortSignal) => fetchTournaments(section.statuses, page, section.key === 'mine', signal, activeVariant),
+    [activeVariant, page, section])
+  const query = useTournamentQuery(`${section.key}:${activeVariant ?? 'all'}:${page}`, load)
   const back = params.size ? `${paths.tournaments}?${params.toString()}` : paths.tournaments
-  const select = (key: string, nextPage = 0) => {
+  const select = (key: string, nextPage = 0, nextVariant = selectedVariant) => {
     const next = new URLSearchParams()
     if (key !== sections[0].key) next.set('section', key)
+    if (nextVariant) next.set('variant', nextVariant)
     if (nextPage > 0) next.set('page', String(nextPage))
     setParams(next)
   }
   const data = query.data
-  const empty = section.key === 'mine' ? 'You have no tournament entries yet.'
-    : `No ${section.label.toLowerCase()} tournaments right now.`
+  const empty = section.key === 'mine' ? 'You have no tournament entries yet. Register in Upcoming to reserve a free seat.'
+    : `No ${section.label.toLowerCase()} tournaments${selectedVariant ? ` for ${variantTitle(selectedVariant)}` : ''} right now.`
 
   return (
-    <TournamentFrame title="Tournaments" back={paths.home} backLabel="Back to poker" actions={<>
-      <Refresh busy={query.busy} onClick={query.refresh} />
-      <Link className="player-tournament-button player-tournament-secondary" to={paths.tournamentHistory}>Tournament History</Link>
-      <Link className="player-tournament-button player-tournament-secondary" to={paths.privateTournament} state={{ back }}>
-        <LockKeyhole size={16} aria-hidden="true" /> Private Tournament
-      </Link>
-    </>}>
-      <TournamentLobbyIntro />
+    <TournamentFrame
+      title="Tournaments"
+      back={paths.home}
+      backLabel="Back to poker"
+      theme={selectedVariant ? variantThemeFor(selectedVariant) : undefined}
+      actions={<>
+        <Refresh busy={query.busy} onClick={query.refresh} />
+        <Link className="player-tournament-button player-tournament-secondary" to={paths.tournamentHistory}>Tournament History</Link>
+        <Link className="player-tournament-button player-tournament-secondary" to={paths.privateTournament} state={{ back }}>
+          <LockKeyhole size={16} aria-hidden="true" /> Private Invite
+        </Link>
+      </>}
+    >
+      <TournamentLobbyIntro lockedVariant={lockedVariant} />
       <nav className="player-tournament-sections" aria-label="Tournament sections">
         {sections.map(item => (
-          <button key={item.key} type="button" aria-pressed={section.key === item.key} onClick={() => select(item.key)}>
+          <button key={item.key} type="button" aria-pressed={section.key === item.key} onClick={() => select(item.key, 0, selectedVariant)}>
             {item.label}
           </button>
         ))}
       </nav>
+      {!lockedVariant && (
+        <nav className="player-tournament-variant-bar" aria-label="Filter by poker variant">
+          <button type="button" aria-pressed={selectedVariant === ''} onClick={() => select(section.key, 0, '')}>All Games</button>
+          {POKER_VARIANT_ART.map((art) => (
+            <button
+              key={art.id}
+              type="button"
+              aria-pressed={selectedVariant === art.id}
+              onClick={() => select(section.key, 0, art.id)}
+            >
+              {variantTitle(art.id)}
+            </button>
+          ))}
+        </nav>
+      )}
       <Feedback busy={query.busy && !data} error={query.error} refresh={query.refresh}
         empty={data?.tournaments.length === 0 && page === 0 ? empty : undefined} />
       {data && (
@@ -311,8 +391,8 @@ function TournamentBlinds({ levels }: { levels: TournamentDetails['blindLevels']
               <th scope="col">Ante</th><th scope="col">Duration</th><th scope="col">Break</th></tr></thead>
             <tbody>{levels.map(level => (
               <tr key={level.levelNumber}>
-                <th scope="row">{level.levelNumber}</th><td>{number(level.smallBlind)}</td><td>{number(level.bigBlind)}</td>
-                <td>{number(level.ante)}</td><td>{number(level.durationSeconds)} sec</td>
+                <th scope="row">#{level.levelNumber}</th><td>{number(level.smallBlind)}</td><td>{number(level.bigBlind)}</td>
+                <td>{number(level.ante)}</td><td>{blindDuration(level.durationSeconds)}</td>
                 <td>{level.breakAfter ? 'After level' : '—'}</td>
               </tr>
             ))}</tbody>
@@ -417,18 +497,21 @@ export function TournamentDetailsPage() {
       {detail && t && (
         <div className="player-tournament-detail">
           <section className="player-tournament-panel player-tournament-intro">
-            <Banner source={t.banner} />
+            <Banner source={t.banner} variant={t.variant ?? lockedPokerVariant()} />
             <div>
-              <Status status={t.status} />
+              <div className="player-tournament-card-top">
+                {t.variant && <span className="player-tournament-variant-chip">{variantTitle(t.variant)}</span>}
+                <Status status={t.status} />
+              </div>
               {detail.description && <p>{detail.description}</p>}
-              <p>{registrationTime(t, detail.serverTime)}.</p>
+              <p>{startTime(t)} · {registrationTime(t, detail.serverTime)}.</p>
               {['RUNNING', 'PAUSED'].includes(t.status) && <StandingsLink id={t.id} />}
               {t.status === 'COMPLETED' ? <Link className="player-tournament-button" to={paths.tournamentResults(t.id)}>View Final Results</Link>
                 : t.participationStatus === 'ELIMINATED' ? <Link className="player-tournament-button" to={paths.tournamentEliminated(t.id)}>View elimination</Link>
                 : hasEntry(t) ? !t.awaitingFinalization && <WaitingRoomLink id={t.id} back={back} /> : (
                 <button className="player-tournament-button" type="button" disabled={!canRegister(t, detail.serverTime)}
                   onClick={() => setConfirm(true)}>
-                  {t.registeredCount >= t.maximumEntrants ? 'Registration Full' : 'Register Now'}
+                  {t.registeredCount >= t.maximumEntrants ? 'Registration Full' : 'Register Now (Free)'}
                 </button>
               )}
             </div>
@@ -436,10 +519,12 @@ export function TournamentDetailsPage() {
           <TournamentInformation detail={detail} />
           <TournamentBlinds levels={detail.blindLevels} />
           <section className="player-tournament-panel">
-            <h2>Rules</h2>
+            <h2>Tournament Rules</h2>
             <ul className="player-tournament-rules">
-              <li>Freeze-out format</li><li>No rebuy or add-on</li><li>Non-redeemable virtual chips</li>
-              <li>Elimination after a hand settles with zero chips</li>
+              <li>All players start with equal virtual chips ({number(t.startingVirtualChips)}) — no rebuys or add-ons (freeze-out).</li>
+              <li>Blinds advance automatically per the schedule above until a single champion remains.</li>
+              <li>Virtual chips stay isolated to this event and cannot be cashed out between hands.</li>
+              <li>Elimination occurs automatically when a settled hand leaves a player with 0 chips.</li>
             </ul>
           </section>
           <Participants detail={detail} />
@@ -529,11 +614,12 @@ export function TournamentPreparationPage() {
       {assignment && (
         <div className="player-tournament-detail">
           <section className="player-tournament-panel player-tournament-intro">
-            <Banner source={null} />
+            <Banner source={null} variant={lockedPokerVariant()} />
             <div>
               <h2>{assignment.tournamentName}</h2>
+              <TournamentJourney step={assignment.stage === 'READY' ? 3 : 2} />
               <PreparationStatus assignment={assignment} />
-              {assignment.stage === 'READY' && <p>{liveTable ? 'Opening your tournament table.' : 'Your seat is saved. Waiting for gameplay to activate.'}</p>}
+              {assignment.stage === 'READY' && <p>{liveTable ? 'Opening your tournament table…' : 'Your seat is reserved. Waiting for the first hand to deal.'}</p>}
             </div>
           </section>
           {assignment.stage === 'READY' && (
@@ -613,14 +699,18 @@ export function TournamentWaitingRoomPage() {
       {room && t && (
         <div className="player-tournament-detail">
           <section className="player-tournament-panel player-tournament-intro">
-            <Banner source={t.banner} />
+            <Banner source={t.banner} variant={t.variant ?? lockedPokerVariant()} />
             <div>
+              <div className="player-tournament-card-top">
+                {t.variant && <span className="player-tournament-variant-chip">{variantTitle(t.variant)}</span>}
+                <Status status={t.status} />
+              </div>
               <h2>{t.name}</h2>
-              <Status status={t.status} />
-              {t.status !== 'CANCELLED' && state?.registered && <p role="status">Registration confirmed.</p>}
+              <TournamentJourney step={room.assignment.stage === 'READY' ? 3 : 2} />
+              {t.status !== 'CANCELLED' && state?.registered && <p className="player-tournament-entry-badge" role="status">Registration confirmed — stay on this page to enter automatically when seated.</p>}
               {room.assignment.stage !== 'WAITING' || t.status === 'REGISTRATION_CLOSED'
                 ? <PreparationStatus assignment={room.assignment} /> : null}
-              <p>{startMode(t)} · {tableMode(t)} · Free play</p>
+              <p>{startMode(t)} · {tableMode(t)} · Free entry</p>
               <p>{number(t.startingVirtualChips)} configured starting chips</p>
               <p aria-live="polite">{t.registeredCount}/{t.maximumEntrants} registered · {room.remainingSeats} seats remaining</p>
               <progress aria-label="Registration capacity" max={t.maximumEntrants} value={t.registeredCount} />
