@@ -61,8 +61,8 @@ export function HeroHand({
             <div className="hand-group-cards">
               {visible.map((code, index) => {
                 const fanOffset = index - (visible.length - 1) / 2
-                const fanDeg = fanOffset * (visible.length <= 2 ? 3.8 : 2.8)
-                const fanDrop = Math.abs(fanOffset) * (visible.length <= 2 ? 1.5 : 2.2)
+                const fanDeg = fanOffset * (visible.length <= 2 ? 3.2 : 2.2)
+                const fanDrop = Math.round(Math.abs(fanOffset) * (visible.length <= 2 ? 1.5 : 2.2))
                 return (
                   <div
                     key={`${code}-${index}`}
