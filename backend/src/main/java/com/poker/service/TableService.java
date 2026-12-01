@@ -437,43 +437,6 @@ public class TableService {
                 throw ex;
             }
 
-            // Private rooms: when the selected max seats are full, deal automatically.
-            // Host can still start earlier once the poker minimum (2) is seated.
-            if (table.isPrivateRoom()
-                    && table.getPlayers().size() >= table.getMaxPlayers()
-                    && engine.state().getHandNumber() == 0
-                    && (engine.state().getStatus() == GameStatus.WAITING
-                        || engine.state().getStatus() == GameStatus.NEXT_HAND)) {
-                TexasHoldemEngine.Snapshot beforeAutoStart = engine.snapshot();
-                List<PokerTablePlayer> playersBeforeAutoStart = table.snapshotPlayers();
-                TableStatus statusBeforeAutoStart = table.getStatus();
-                UUID createdByBeforeAutoStart = table.getCreatedById();
-                try {
-                    removeDepartedEnginePlayers(table, engine);
-                    if (evictExpiredOperatorPlayers(table, engine)) {
-                        fundRebuys(table, engine);
-                        if (engine.state().getPlayers().size() >= 2) {
-                            captureHandStart(table, engine);
-                            engine.startHand();
-                            syncStatusAndStacks(table, engine);
-                            tableRepository.save(table);
-                            recordIfHandCompleted(table, engine, GameStatus.WAITING);
-                            publish(tableId, WsEventType.PLAYER_JOINED);
-                            publish(tableId, WsEventType.HAND_STARTED);
-                            return TableMapper.toDetailForViewer(requireTable(tableId), userId);
-                        }
-                    }
-                    syncStatusAndStacks(table, engine);
-                    tableRepository.save(table);
-                } catch (RuntimeException ex) {
-                    engines.put(tableId, TexasHoldemEngine.restore(beforeAutoStart));
-                    table.restoreSnapshot(statusBeforeAutoStart, playersBeforeAutoStart);
-                    table.setCreatedById(createdByBeforeAutoStart);
-                    clearHandTracking(tableId);
-                    log.warn("Private room auto-start held at {} pending wallet confirmation: {}", tableId, ex.getMessage());
-                }
-            }
-
             TableDetailResponse detail = TableMapper.toDetailForViewer(requireTable(tableId), userId);
             publish(tableId, WsEventType.PLAYER_JOINED);
             return detail;

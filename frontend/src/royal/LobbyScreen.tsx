@@ -33,7 +33,6 @@ import { FullscreenToggle } from '@/royal/FullscreenToggle'
 import { SoundToggle } from '@/royal/SoundToggle'
 import {
   LaurelSprig,
-  RoyalSpadeMedallion,
   SetupHeaderCrest,
 } from '@/royal/RoyalLobbyArt'
 import { RoyalPokerLogo } from '@/royal/RoyalPokerLogo'
@@ -684,21 +683,8 @@ export function LobbyScreen({ initialVariant }: LobbyScreenProps) {
 
           {currentPage === 'INTRO' && lockedArt && (
             <div className="cr-intro-stage">
-              <section className="cr-hero-stage cr-intro-hero">
-                <RoyalSpadeMedallion />
-
-                <div className="cr-hero-ribbon">
-                  <div className="cr-hero-eyebrow">
-                    <span aria-hidden>✦</span>
-                    <span>Welcome to Royal Poker</span>
-                    <span aria-hidden>✦</span>
-                  </div>
-                  <h1 className="cr-hero-title">{variantTitle(lockedArt.id)}</h1>
-                  <span className="cr-hero-gem" aria-hidden />
-                </div>
-              </section>
-
               <div className="cr-intro">
+                <h1 className="sr-only">{variantTitle(lockedArt.id)}</h1>
                 <p className="cr-intro-tagline">{lockedArt.tagline}</p>
                 <div className="cr-intro-preview">
                   <VariantBanner art={lockedArt} onSelect={() => selectVariant(lockedArt.id)} />
@@ -736,42 +722,29 @@ export function LobbyScreen({ initialVariant }: LobbyScreenProps) {
 
           {currentPage === 'SELECT_VARIANT' && (
             <div className="cr-lobby">
-              <section className="cr-hero-stage">
-                <RoyalSpadeMedallion />
-
-                <div className="cr-hero-ribbon">
-                  <div className="cr-hero-eyebrow">
-                    <span aria-hidden>✦</span>
-                    <span>{variantLocked ? 'Welcome to Royal Poker' : 'Select a game'}</span>
-                    <span aria-hidden>✦</span>
-                  </div>
-                  <h1 className="cr-hero-title">
-                    {variantLocked && lockedVariant ? variantTitle(lockedVariant) : 'Choose Your Poker'}
-                  </h1>
-                  <span className="cr-hero-gem" aria-hidden />
-                </div>
-
-                <div className="cr-hero-actions">
-                  {showTournamentsInApp() && (
-                    <Link
-                      className="cr-tournaments-btn"
-                      to={paths.tournaments}
-                      onClick={() => soundEngine.play('click')}
-                    >
-                      <Trophy size={17} aria-hidden="true" />
-                      <span>Tournaments</span>
-                    </Link>
-                  )}
-                  <button
-                    type="button"
-                    className="cr-join-lobby-btn"
-                    onClick={openJoinModal}
+              <h1 className="sr-only">
+                {variantLocked && lockedVariant ? variantTitle(lockedVariant) : 'Choose Your Poker'}
+              </h1>
+              <div className="cr-hero-actions">
+                {showTournamentsInApp() && (
+                  <Link
+                    className="cr-tournaments-btn"
+                    to={paths.tournaments}
+                    onClick={() => soundEngine.play('click')}
                   >
-                    <Link2 size={16} aria-hidden="true" />
-                    <span>Join Room</span>
-                  </button>
-                </div>
-              </section>
+                    <Trophy size={17} aria-hidden="true" />
+                    <span>Tournaments</span>
+                  </Link>
+                )}
+                <button
+                  type="button"
+                  className="cr-join-lobby-btn"
+                  onClick={openJoinModal}
+                >
+                  <Link2 size={16} aria-hidden="true" />
+                  <span>Join Room</span>
+                </button>
+              </div>
 
               <div className={`cr-variants-grid${variantLocked ? ' cr-variants-grid--single' : ''}`}>
                 {(variantLocked && lockedVariant

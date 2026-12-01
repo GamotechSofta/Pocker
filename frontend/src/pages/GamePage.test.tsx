@@ -485,10 +485,48 @@ describe('GamePage (Royal table)', () => {
       useGameStore.getState().setGameState(afterHandoffState)
     })
 
-    const startBtn = await screen.findByRole('button', { name: 'Start with 2' })
+    const startBtn = await screen.findByRole('button', { name: 'Play · Start with 2' })
     await userEvent.click(startBtn)
     await waitFor(() => {
       expect(startMock).toHaveBeenCalledWith('t1')
     })
+  })
+
+  it('returns to the private room lobby with Exit Room and Start after a match finishes', async () => {
+    const privateRoom = table({
+      privateRoom: true,
+      roomCode: 'LOBBY1',
+      createdBy: userId,
+      players: [
+        { playerId: userId, username: 'player1', seat: 0, chipStack: 1000 },
+        { playerId: otherId, username: 'friend2', seat: 1, chipStack: 1000 },
+      ],
+    })
+    getTableMock.mockResolvedValue(privateRoom)
+
+    const finishedState: TableState = {
+      ...waitingState(),
+      status: 'NEXT_HAND',
+      handNumber: 1,
+      players: [
+        player({ playerId: userId, username: 'player1', seat: 0, chipStack: 1020 }),
+        player({ playerId: otherId, username: 'friend2', seat: 1, chipStack: 980 }),
+      ],
+      payouts: [{ playerId: userId, amount: 40 }],
+      showdown: [],
+    }
+    getStateMock.mockResolvedValue(finishedState)
+
+    renderGame()
+
+    const backToLobbyBtn = await screen.findByRole('button', { name: 'Back to Room Lobby' }, { timeout: 4000 })
+    expect(screen.getByRole('button', { name: 'Exit Room' })).toBeInTheDocument()
+
+    await userEvent.click(backToLobbyBtn)
+
+    expect(await screen.findByText('LOBBY1')).toBeInTheDocument()
+    expect(screen.getByText(/2\/6 players entered/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Play · Start with 2' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Exit Room' })).toBeInTheDocument()
   })
 })

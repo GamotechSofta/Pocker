@@ -24,6 +24,7 @@ type HandResultPageProps = {
   startStacks: Record<string, number> | null
   countdownSeconds: number | null
   tournament?: boolean
+  privateRoom?: boolean
   busy: boolean
   onContinue: () => void
   onLeave: () => void
@@ -60,6 +61,7 @@ export function HandResultPage({
   startStacks,
   countdownSeconds,
   tournament,
+  privateRoom,
   busy,
   onContinue,
   onLeave,
@@ -416,7 +418,7 @@ export function HandResultPage({
         <footer className="hr-footer">
           <button type="button" className="hr-footer-leave" disabled={busy} onClick={onLeave}>
             <LogOut size={15} />
-            <span>{tournament ? 'Tournament Lobby' : 'Leave Table'}</span>
+            <span>{tournament ? 'Tournament Lobby' : privateRoom ? 'Exit Room' : 'Leave Table'}</span>
           </button>
           <button
             type="button"
@@ -427,7 +429,13 @@ export function HandResultPage({
             }}
           >
             <RotateCcw size={16} />
-            <span>{secondsLeft === null ? 'Back to Table' : `Back to Table (${secondsLeft}s)`}</span>
+            <span>
+              {privateRoom
+                ? 'Back to Room Lobby'
+                : secondsLeft === null
+                  ? 'Back to Table'
+                  : `Back to Table (${secondsLeft}s)`}
+            </span>
           </button>
         </footer>
       </main>

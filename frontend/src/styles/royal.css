@@ -1095,6 +1095,78 @@ body.simulated-landscape .game-frame--tournament .table-perimeter-seats .opponen
   cursor: not-allowed;
 }
 
+.room-players-list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.room-player-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f3efe4;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.room-player-chip.is-me {
+  border-color: rgba(245, 197, 66, 0.5);
+  color: #ffe58a;
+}
+
+.room-player-tag {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(245, 197, 66, 0.2);
+  color: #ffe58a;
+}
+
+.room-lobby-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.room-exit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: clamp(5px, 1cqh, 7px) 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(0, 0, 0, 0.35);
+  color: #e5e7eb;
+  font-size: clamp(11px, min(1.6cqw, 2.4cqh), 12px);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.room-exit-btn:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+}
+
+.room-exit-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .table-center-felt {
   display: flex;
   align-items: flex-end;

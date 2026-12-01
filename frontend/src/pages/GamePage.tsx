@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { AlertCircle, Clock3, Copy, Menu, Play, RotateCw, Trophy, Wifi } from 'lucide-react'
+import { AlertCircle, Clock3, Copy, LogOut, Menu, Play, RotateCw, Trophy, Wifi } from 'lucide-react'
 import { http } from '@/api/http'
 import { fetchWalletBalance } from '@/api/wallet'
 import { fetchTournamentLeaderboard, type TournamentAssignment } from '@/api/tournaments'
@@ -42,8 +42,8 @@ import { hasHandResult, showdownFor, winnerIds } from '@/utils/results'
 import { displaySeatName, seatNameMap } from '@/utils/seats'
 import { exitOperatorGame, formatWalletAmount } from '@/utils/operatorLaunch'
 
-/** Matches the server's RESULT_HOLD_MS: the next hand deals when this runs out. */
-const RESULT_COUNTDOWN_SECONDS = 7
+/** Matches the server's RESULT_HOLD_MS (16s = ~1.4s reveal + 15s countdown): the next hand deals when this runs out. */
+const RESULT_COUNTDOWN_SECONDS = 16
 /** Let the final action and showdown cards land on the felt before the result page opens. */
 const RESULT_REVEAL_DELAY_MS = 1_400
 const JOIN_WAIT_SECONDS = 15
@@ -153,8 +153,13 @@ export function GamePage({ tournament = false, assignment }: { tournament?: bool
   seatedRef.current = seated
   const idle = isHandIdle(state?.status ?? table?.status)
   const complete = hasHandResult(state)
-  const waitingForPlayers = !tournament && (!state || (idle && !complete && state.handNumber === 0))
   const privateRoom = Boolean(table?.privateRoom)
+  const resultPendingOrOpen = Boolean(
+    state && seated && complete && dismissedResult !== state.handNumber,
+  )
+  const waitingForPlayers =
+    !tournament &&
+    (!state || (idle && (privateRoom ? !resultPendingOrOpen : !complete && state.handNumber === 0)))
   const roomCode = table?.roomCode?.trim() || null
   const isHost = Boolean(user?.id && table?.createdBy === user.id)
   const seatedCount = leaderboard?.statistics.activePlayers ?? state?.players.length ?? table?.players.length ?? 0
@@ -762,11 +767,11 @@ export function GamePage({ tournament = false, assignment }: { tournament?: bool
                           {maxPlayers === 2 ? '2 Players room' : `${maxPlayers} Players room`}
                         </p>
                         <p className="join-wait-line">
-                          {seatedCount}/{maxPlayers} seated · min 2 to start
+                          {seatedCount}/{maxPlayers} players entered · min 2 to start
                           {seatedCount >= maxPlayers
                             ? ' · table full'
                             : isHost
-                              ? ' · share code below'
+                              ? ' · press Play when ready'
                               : ' · waiting for host'}
                         </p>
                       </div>
@@ -778,23 +783,48 @@ export function GamePage({ tournament = false, assignment }: { tournament?: bool
                           {codeCopied ? 'Copied' : 'Copy'}
                         </button>
                       </div>
-                      {isHost && (
+                      {(state?.players.length ?? 0) > 0 && (
+                        <ul className="room-players-list" aria-label="Entered players">
+                          {state.players.map((p) => {
+                            const isRoomHost = p.playerId === table?.createdBy
+                            const isMe = p.playerId === user?.id
+                            return (
+                              <li key={p.playerId} className={`room-player-chip${isMe ? ' is-me' : ''}`}>
+                                <span>{isMe ? displayName : nameFor(p)}</span>
+                                {isRoomHost && <span className="room-player-tag">Host</span>}
+                              </li>
+                            )
+                          })}
+                        </ul>
+                      )}
+                      <div className="room-lobby-actions">
+                        {isHost && (
+                          <button
+                            type="button"
+                            className="room-start-btn"
+                            disabled={!canHostStart}
+                            onClick={() => void onStartPrivateRoom()}
+                          >
+                            <Play size={16} fill="currentColor" />
+                            {startingHand
+                              ? 'Starting…'
+                              : seatedCount < 2
+                                ? 'Need 1 more player…'
+                                : seatedCount >= maxPlayers
+                                  ? 'Play · Start game'
+                                  : `Play · Start with ${seatedCount}`}
+                          </button>
+                        )}
                         <button
                           type="button"
-                          className="room-start-btn"
-                          disabled={!canHostStart}
-                          onClick={() => void onStartPrivateRoom()}
+                          className="room-exit-btn"
+                          disabled={busy}
+                          onClick={() => void onLeaveTable()}
                         >
-                          <Play size={16} fill="currentColor" />
-                          {startingHand
-                            ? 'Starting…'
-                            : seatedCount < 2
-                              ? 'Need 1 more player…'
-                              : seatedCount >= maxPlayers
-                                ? 'Start game'
-                                : `Start with ${seatedCount}`}
+                          <LogOut size={14} />
+                          Exit Room
                         </button>
-                      )}
+                      </div>
                     </>
                   ) : (
                     <>
@@ -944,8 +974,11 @@ export function GamePage({ tournament = false, assignment }: { tournament?: bool
             }
             countdownSeconds={tournament
               ? (state.tournament?.nextHandAt ? Math.max(0, Math.ceil((Date.parse(state.tournament.nextHandAt) - Date.now()) / 1000)) : null)
-              : Math.max(1, RESULT_COUNTDOWN_SECONDS - Math.round(RESULT_REVEAL_DELAY_MS / 1000))}
+              : privateRoom
+                ? null
+                : Math.max(1, RESULT_COUNTDOWN_SECONDS - Math.round(RESULT_REVEAL_DELAY_MS / 1000))}
             tournament={tournament}
+            privateRoom={privateRoom}
             busy={busy}
             onContinue={() => {
               setDismissedResult(state.handNumber)

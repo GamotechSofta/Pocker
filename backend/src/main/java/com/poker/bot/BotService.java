@@ -67,10 +67,9 @@ public class BotService {
         if (table == null || table.isTournament()) {
             return;
         }
-        // Private invite-code rooms never fill with bots, but still need the next
-        // hand to deal after RESULT_HOLD once two humans remain seated.
+        // Private invite-code rooms never fill with bots and never auto-start;
+        // the room host starts each hand manually from the room lobby.
         if (table.isPrivateRoom()) {
-            maybeAutoStart(tableId);
             return;
         }
 
