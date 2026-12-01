@@ -5,6 +5,7 @@ import com.poker.config.TableProperties;
 import com.poker.dto.CreateTableRequest;
 import com.poker.dto.GameActionRequest;
 import com.poker.dto.JoinTableRequest;
+import com.poker.dto.RoomPreviewResponse;
 import com.poker.dto.TableDetailResponse;
 import com.poker.dto.TableStateResponse;
 import com.poker.dto.TableSummaryResponse;
@@ -133,6 +134,7 @@ public class TableService {
 
     public List<TableSummaryResponse> listTables() {
         return tableRepository.findAllByOrderByCreatedAtDesc().stream()
+                .filter(table -> !table.isPrivateRoom())
                 .map(TableMapper::toSummary)
                 .toList();
     }
@@ -141,7 +143,63 @@ public class TableService {
         return tableRepository.findCashTablesByPlayersUserId(userId).stream().findFirst().map(PokerTable::getId);
     }
 
+    public Optional<TableDetailResponse> activeTable(UUID userId) {
+        return tableRepository.findCashTablesByPlayersUserId(userId).stream()
+                .findFirst()
+                .map(table -> TableMapper.toDetailForViewer(table, userId));
+    }
+
     public TableDetailResponse createTable(UUID userId, CreateTableRequest request) {
+        PreparedTable prepared = prepareNewTable(userId, request, Boolean.TRUE.equals(request.privateRoom()));
+        PokerTable saved = tableRepository.save(prepared.table());
+        engines.put(saved.getId(), new TexasHoldemEngine(saved.getId().toString(), prepared.config(), prepared.variant()));
+        return TableMapper.toDetailForViewer(saved, userId);
+    }
+
+    /** Creates a private room and seats the creator atomically so failed buy-ins leave no orphan rooms. */
+    public TableDetailResponse createPrivateRoom(UUID userId, CreateTableRequest request) {
+        PreparedTable prepared = prepareNewTable(userId, request, true);
+        User creator = prepared.creator();
+        assertCanWager(userId);
+        var otherTableId = seatedTableId(userId);
+        if (otherTableId.isPresent()) {
+            leaveOtherSeatedTable(otherTableId.get(), userId);
+        }
+
+        PokerTable table = prepared.table();
+        TexasHoldemEngine engine = new TexasHoldemEngine(table.getId().toString(), prepared.config(), prepared.variant());
+        String escrowId = stakeEscrowService.reserveEntry(
+                userId.toString(),
+                table.getStartingChips(),
+                "Table buy-in"
+        );
+        try {
+            stakeEscrowService.assignToTable(escrowId, table.getId().toString(), null);
+            engine.sitPlayer(userId.toString(), creator.getDisplayName());
+            PlayerState seated = engine.state().player(userId.toString());
+            table.addPlayer(new PokerTablePlayer(creator, seated.getSeat(), seated.getChipStack(), escrowId));
+            PokerTable saved = tableRepository.save(table);
+            seatEscrows.put(seatKey(saved.getId(), userId), escrowId);
+            engines.put(saved.getId(), engine);
+            TableDetailResponse detail = TableMapper.toDetailForViewer(saved, userId);
+            publish(saved.getId(), WsEventType.PLAYER_JOINED);
+            return detail;
+        } catch (RuntimeException ex) {
+            seatEscrows.remove(seatKey(table.getId(), userId));
+            engines.remove(table.getId());
+            try {
+                stakeEscrowService.refundStake(escrowId, "Create room failed, entry returned");
+            } catch (RuntimeException refundEx) {
+                log.warn("Refund after failed private room create {} failed: {}", escrowId, refundEx.getMessage());
+            }
+            throw ex;
+        }
+    }
+
+    private record PreparedTable(User creator, PokerVariant variant, TableConfig config, PokerTable table) {
+    }
+
+    private PreparedTable prepareNewTable(UUID userId, CreateTableRequest request, boolean privateRoom) {
         if (draining.get()) {
             throw new InvalidGameActionException("Server is currently draining for maintenance; no new tables can be created.");
         }
@@ -168,9 +226,8 @@ public class TableService {
             throw new InvalidGameActionException(ex.getMessage());
         }
 
-        boolean privateRoom = Boolean.TRUE.equals(request.privateRoom());
         String roomCode = privateRoom ? allocateRoomCode() : null;
-        PokerTable table = tableRepository.save(new PokerTable(
+        PokerTable table = new PokerTable(
                 request.name().trim(),
                 pokerVariant.getName(),
                 config.smallBlind(),
@@ -180,34 +237,65 @@ public class TableService {
                 creator,
                 roomCode,
                 privateRoom
-        ));
-        engines.put(table.getId(), new TexasHoldemEngine(table.getId().toString(), config, pokerVariant));
-        return TableMapper.toDetail(table);
+        );
+        return new PreparedTable(creator, pokerVariant, config, table);
     }
 
     public TableDetailResponse getTable(UUID tableId) {
         return TableMapper.toDetail(requireTable(tableId));
     }
 
+    public TableDetailResponse getTable(UUID tableId, UUID viewerId) {
+        return TableMapper.toDetailForViewer(requireTable(tableId), viewerId);
+    }
+
+    public RoomPreviewResponse previewByRoomCode(String rawCode) {
+        PokerTable table = requirePrivateRoomByCode(rawCode);
+        synchronized (lockFor(table.getId())) {
+            TexasHoldemEngine engine = engineFor(table);
+            boolean handInProgress = engine.state().isHandInProgress()
+                    || engine.state().isBettingActive()
+                    || engine.state().getStatus() == GameStatus.PAYOUT;
+            return new RoomPreviewResponse(
+                    table.getId(),
+                    table.getName(),
+                    table.getVariant(),
+                    table.getSmallBlind(),
+                    table.getBigBlind(),
+                    table.getStartingChips(),
+                    table.getMaxPlayers(),
+                    table.getPlayers().size(),
+                    table.getStatus().name(),
+                    handInProgress,
+                    table.getRoomCode()
+            );
+        }
+    }
+
     public TableDetailResponse joinByRoomCode(UUID userId, String rawCode) {
+        PokerTable table = requirePrivateRoomByCode(rawCode);
+        String code = table.getRoomCode();
+        if (table.getPlayers().size() >= table.getMaxPlayers()
+                && findSeated(table, userId).isEmpty()) {
+            throw new InvalidGameActionException("This room is full.");
+        }
+        if (findSeated(table, userId).isPresent()) {
+            return TableMapper.toDetailForViewer(table, userId);
+        }
+        return joinTableInternal(table.getId(), userId, new JoinTableRequest(null, null, code), true);
+    }
+
+    private PokerTable requirePrivateRoomByCode(String rawCode) {
         String code = normalizeRoomCode(rawCode);
         PokerTable table = tableRepository.findByRoomCodeIgnoreCase(code)
                 .orElseThrow(() -> new InvalidGameActionException("No room found for code " + code + "."));
         if (table.isTournament() || !table.isPrivateRoom()) {
             throw new InvalidGameActionException("That table is not joinable by invite code.");
         }
-        if (table.getStatus() != com.poker.entity.TableStatus.WAITING
-                && table.getStatus() != com.poker.entity.TableStatus.PLAYING) {
+        if (table.getStatus() != TableStatus.WAITING && table.getStatus() != TableStatus.PLAYING) {
             throw new InvalidGameActionException("This room is no longer accepting players.");
         }
-        if (table.getPlayers().size() >= table.getMaxPlayers()
-                && findSeated(table, userId).isEmpty()) {
-            throw new InvalidGameActionException("This room is full.");
-        }
-        if (findSeated(table, userId).isPresent()) {
-            return TableMapper.toDetail(table);
-        }
-        return joinTable(table.getId(), userId, new JoinTableRequest(null, null));
+        return table;
     }
 
     private String allocateRoomCode() {
@@ -242,31 +330,58 @@ public class TableService {
         return code;
     }
 
+    private void leaveOtherSeatedTable(UUID otherTableId, UUID userId) {
+        try {
+            leaveTable(otherTableId, userId);
+        } catch (ApiException ex) {
+            if (ErrorCodes.WALLET_UNAVAILABLE.equals(ex.getCode())
+                    || "OPERATOR_SESSION_EXPIRED".equals(ex.getCode())) {
+                throw ex;
+            }
+        } catch (RuntimeException ignored) {
+        }
+    }
+
     public TableDetailResponse joinTable(UUID tableId, UUID userId, JoinTableRequest request) {
+        return joinTableInternal(tableId, userId, request, false);
+    }
+
+    private TableDetailResponse joinTableInternal(UUID tableId, UUID userId, JoinTableRequest request, boolean authorizedByInviteCode) {
         synchronized (lockFor(tableId)) {
             PokerTable table = requireTable(tableId);
             User user = requireUser(userId);
             if (findSeated(table, userId).isPresent()) {
                 throw new InvalidGameActionException("You are already seated at this table.");
             }
-            var otherTableId = seatedTableId(userId);
-            if (otherTableId.isPresent() && !otherTableId.get().equals(tableId)) {
-                try {
-                    leaveTable(otherTableId.get(), userId);
-                } catch (RuntimeException ignored) {
-                }
-            }
 
             boolean bot = BotService.isBot(user);
             TexasHoldemEngine engine = engineFor(table);
             if (!bot) {
+                if (table.isPrivateRoom() && !authorizedByInviteCode) {
+                    boolean creatorInitialSit = userId.equals(table.getCreatedById()) && table.getPlayers().isEmpty();
+                    boolean codeMatch = request != null
+                            && request.roomCode() != null
+                            && normalizeRoomCode(request.roomCode()).equalsIgnoreCase(table.getRoomCode());
+                    if (!creatorInitialSit && !codeMatch) {
+                        throw new InvalidGameActionException("A valid room code is required to join a private room.");
+                    }
+                }
                 assertCanWager(userId);
                 if (engine.state().isHandInProgress() || engine.state().isBettingActive()
                         || engine.state().getStatus() == GameStatus.PAYOUT) {
+                    if (table.isPrivateRoom()) {
+                        throw new GameActionException(
+                                ErrorCodes.GAME_ALREADY_STARTED,
+                                "Hand #" + engine.state().getHandNumber()
+                                        + " is currently in progress. Wait a few seconds for it to finish, then join again."
+                        );
+                    }
                     throw GameActionException.alreadyStarted();
                 }
                 if (table.getPlayers().size() >= table.getMaxPlayers()) {
-                    throw GameActionException.seatUnavailable();
+                    throw table.isPrivateRoom()
+                            ? new InvalidGameActionException("This room is full.")
+                            : GameActionException.seatUnavailable();
                 }
                 if (request != null && request.seat() != null) {
                     int seat = request.seat();
@@ -274,17 +389,9 @@ public class TableService {
                         throw GameActionException.seatUnavailable();
                     }
                 }
-            }
-
-            if (otherTableId.isPresent() && !otherTableId.get().equals(tableId)) {
-                try {
-                    leaveTable(otherTableId.get(), userId);
-                } catch (ApiException ex) {
-                    if (ErrorCodes.WALLET_UNAVAILABLE.equals(ex.getCode())
-                            || "OPERATOR_SESSION_EXPIRED".equals(ex.getCode())) {
-                        throw ex;
-                    }
-                } catch (RuntimeException ignored) {
+                var otherTableId = seatedTableId(userId);
+                if (otherTableId.isPresent() && !otherTableId.get().equals(tableId)) {
+                    leaveOtherSeatedTable(otherTableId.get(), userId);
                 }
             }
 
@@ -340,6 +447,7 @@ public class TableService {
                 TexasHoldemEngine.Snapshot beforeAutoStart = engine.snapshot();
                 List<PokerTablePlayer> playersBeforeAutoStart = table.snapshotPlayers();
                 TableStatus statusBeforeAutoStart = table.getStatus();
+                UUID createdByBeforeAutoStart = table.getCreatedById();
                 try {
                     removeDepartedEnginePlayers(table, engine);
                     if (evictExpiredOperatorPlayers(table, engine)) {
@@ -352,18 +460,21 @@ public class TableService {
                             recordIfHandCompleted(table, engine, GameStatus.WAITING);
                             publish(tableId, WsEventType.PLAYER_JOINED);
                             publish(tableId, WsEventType.HAND_STARTED);
-                            return TableMapper.toDetail(requireTable(tableId));
+                            return TableMapper.toDetailForViewer(requireTable(tableId), userId);
                         }
                     }
+                    syncStatusAndStacks(table, engine);
+                    tableRepository.save(table);
                 } catch (RuntimeException ex) {
                     engines.put(tableId, TexasHoldemEngine.restore(beforeAutoStart));
                     table.restoreSnapshot(statusBeforeAutoStart, playersBeforeAutoStart);
+                    table.setCreatedById(createdByBeforeAutoStart);
                     clearHandTracking(tableId);
                     log.warn("Private room auto-start held at {} pending wallet confirmation: {}", tableId, ex.getMessage());
                 }
             }
 
-            TableDetailResponse detail = TableMapper.toDetail(requireTable(tableId));
+            TableDetailResponse detail = TableMapper.toDetailForViewer(requireTable(tableId), userId);
             publish(tableId, WsEventType.PLAYER_JOINED);
             return detail;
         }
@@ -378,6 +489,7 @@ public class TableService {
             TexasHoldemEngine.Snapshot engineBefore = engine.snapshot();
             List<PokerTablePlayer> playersBefore = table.snapshotPlayers();
             TableStatus statusBefore = table.getStatus();
+            UUID createdByBefore = table.getCreatedById();
             String seatEscrowKey = seatKey(tableId, userId);
             String trackedEscrowBefore = seatEscrows.get(seatEscrowKey);
             GameStatus gameStatusBefore = engine.state().getStatus();
@@ -400,8 +512,8 @@ public class TableService {
                 table.removePlayer(seated);
                 String cashOutTranId = "CASHOUT_" + tableId + "_" + seated.getId();
                 settleSeatWallet(tableId, userId, cashOut, BotService.isBot(seated), seated.getEscrowId(), cashOutTranId);
+                promoteNextHostIfNeeded(table, userId);
                 syncStatusAndStacks(table, engine);
-                tableRepository.save(table);
                 if (handWasActive && leavingPlayer != null) {
                     int startStack = handStartStacks.getOrDefault(tableId, Map.of())
                             .getOrDefault(userId.toString(), leavingPlayer.getChipStack() + leavingPlayer.getHandContribution());
@@ -422,12 +534,19 @@ public class TableService {
                         recordMidHandLeaveSafely(table, handNumAtLeave, departed);
                     }
                 }
+                if (table.isPrivateRoom() && table.getPlayers().isEmpty()) {
+                    TableDetailResponse detail = TableMapper.toDetail(table);
+                    cleanupDeletedPrivateRoom(table);
+                    return detail;
+                }
+                tableRepository.save(table);
                 TableDetailResponse detail = TableMapper.toDetail(requireTable(tableId));
                 publish(tableId, WsEventType.PLAYER_LEFT);
                 return detail;
             } catch (RuntimeException ex) {
                 engines.put(tableId, TexasHoldemEngine.restore(engineBefore));
                 table.restoreSnapshot(statusBefore, playersBefore);
+                table.setCreatedById(createdByBefore);
                 restoreDeparted(tableId, departedBefore);
                 if (trackedEscrowBefore != null) {
                     seatEscrows.put(seatEscrowKey, trackedEscrowBefore);
@@ -435,6 +554,24 @@ public class TableService {
                 throw ex;
             }
         }
+    }
+
+    private void promoteNextHostIfNeeded(PokerTable table, UUID departedUserId) {
+        if (!table.isPrivateRoom() || departedUserId == null || !departedUserId.equals(table.getCreatedById())) {
+            return;
+        }
+        table.getPlayers().stream()
+                .filter(player -> !BotService.isBot(player))
+                .findFirst()
+                .ifPresent(nextHost -> table.setCreatedById(nextHost.getUserId()));
+    }
+
+    private void cleanupDeletedPrivateRoom(PokerTable table) {
+        UUID tableId = table.getId();
+        engines.remove(tableId);
+        turnTimers.remove(tableId);
+        clearHandTracking(tableId);
+        tableRepository.delete(table);
     }
 
     public TableStateResponse startTable(UUID tableId, UUID userId) {
@@ -448,6 +585,7 @@ public class TableService {
             TexasHoldemEngine.Snapshot engineBefore = engine.snapshot();
             List<PokerTablePlayer> playersBefore = table.snapshotPlayers();
             TableStatus statusBefore = table.getStatus();
+            UUID createdByBefore = table.getCreatedById();
             Map<String, Integer> startStacksBefore = snapshotStartStacks(tableId);
             Set<String> humansBefore = snapshotHumanIds(tableId);
             List<HandHistoryService.DepartedParticipant> departedBefore = snapshotDeparted(tableId);
@@ -478,6 +616,7 @@ public class TableService {
             } catch (RuntimeException ex) {
                 engines.put(tableId, TexasHoldemEngine.restore(engineBefore));
                 table.restoreSnapshot(statusBefore, playersBefore);
+                table.setCreatedById(createdByBefore);
                 restoreHandTracking(tableId, startStacksBefore, humansBefore, departedBefore);
                 throw ex;
             }
@@ -498,6 +637,7 @@ public class TableService {
             TexasHoldemEngine.Snapshot engineBefore = engine.snapshot();
             List<PokerTablePlayer> playersBefore = table.snapshotPlayers();
             TableStatus statusBefore = table.getStatus();
+            UUID createdByBefore = table.getCreatedById();
             Map<String, Integer> startStacksBefore = snapshotStartStacks(tableId);
             Set<String> humansBefore = snapshotHumanIds(tableId);
             List<HandHistoryService.DepartedParticipant> departedBefore = snapshotDeparted(tableId);
@@ -510,6 +650,10 @@ public class TableService {
                     return false;
                 }
                 fundRebuys(table, engine);
+                if (table.isPrivateRoom() && table.getPlayers().isEmpty()) {
+                    cleanupDeletedPrivateRoom(table);
+                    return false;
+                }
                 if (engine.state().getPlayers().size() < 2) {
                     engine.state().setStatus(GameStatus.WAITING);
                     syncStatusAndStacks(table, engine);
@@ -527,6 +671,7 @@ public class TableService {
             } catch (RuntimeException ex) {
                 engines.put(tableId, TexasHoldemEngine.restore(engineBefore));
                 table.restoreSnapshot(statusBefore, playersBefore);
+                table.setCreatedById(createdByBefore);
                 restoreHandTracking(tableId, startStacksBefore, humansBefore, departedBefore);
                 log.debug("Auto-start next hand held for {}: {}", tableId, ex.getMessage());
                 return false;
@@ -555,6 +700,7 @@ public class TableService {
                 }
                 engine.abandonSeat(seated.getUserId().toString());
                 table.removePlayer(seated);
+                promoteNextHostIfNeeded(table, seated.getUserId());
                 publish(table.getId(), WsEventType.PLAYER_LEFT);
             } catch (RuntimeException ex) {
                 log.warn("Expired operator player {} could not be cashed out yet at {}: {}", seated.getUsername(), table.getId(), ex.getMessage());
@@ -604,6 +750,7 @@ public class TableService {
             int cashOut = 0;
             engine.abandonSeat(seated.getUserId().toString());
             table.removePlayer(seated);
+            promoteNextHostIfNeeded(table, seated.getUserId());
             settleSeatWallet(table.getId(), seated.getUserId(), cashOut, false, seated.getEscrowId(), "CASHOUT_" + table.getId() + "_" + seated.getId());
             publish(table.getId(), WsEventType.PLAYER_LEFT);
         }

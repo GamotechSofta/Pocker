@@ -2,7 +2,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getTable, getTableState, getTournamentGame, leaveTable } from '@/api/tables'
+import { getTable, getTableState, getTournamentGame, leaveTable, startTable } from '@/api/tables'
 import { fetchTournamentAssignment } from '@/api/tournaments'
 import { appRouteObjects } from '@/routes/appRouteObjects'
 import { gameSocket } from '@/services/gameSocket'
@@ -21,6 +21,9 @@ vi.mock('@/api/auth', () => ({
 vi.mock('@/api/tables', () => ({
   listTables: vi.fn().mockResolvedValue([]),
   createTable: vi.fn(),
+  createPrivateRoom: vi.fn(),
+  getActiveTable: vi.fn().mockResolvedValue(null),
+  previewRoomByCode: vi.fn(),
   getTable: vi.fn(),
   joinTable: vi.fn(),
   joinTableByCode: vi.fn(),
@@ -51,6 +54,7 @@ vi.mock('@/services/gameSocket', () => ({
 const getTableMock = vi.mocked(getTable)
 const getStateMock = vi.mocked(getTableState)
 const leaveMock = vi.mocked(leaveTable)
+const startMock = vi.mocked(startTable)
 const sendMock = vi.mocked(gameSocket.sendAction)
 
 const userId = '11111111-1111-1111-1111-111111111111'
@@ -197,6 +201,7 @@ describe('GamePage (Royal table)', () => {
     getTableMock.mockReset()
     getStateMock.mockReset()
     leaveMock.mockReset()
+    startMock.mockReset()
     sendMock.mockReset()
   })
 
@@ -432,5 +437,58 @@ describe('GamePage (Royal table)', () => {
     })
     expect(await screen.findByText(/connection lost/i)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Fold' })).not.toBeInTheDocument()
+  })
+
+  it('shows the private room code, promotes host when creator leaves, and starts on click', async () => {
+    const privateRoom = table({
+      privateRoom: true,
+      roomCode: 'XYZ789',
+      createdBy: otherId,
+      players: [
+        { playerId: otherId, username: 'host_alex', seat: 0, chipStack: 1000 },
+        { playerId: userId, username: 'player1', seat: 1, chipStack: 1000 },
+      ],
+    })
+    const promotedRoom = table({
+      privateRoom: true,
+      roomCode: 'XYZ789',
+      createdBy: userId,
+      players: [
+        { playerId: userId, username: 'player1', seat: 1, chipStack: 1000 },
+        { playerId: '33333333-3333-3333-3333-333333333333', username: 'sam', seat: 2, chipStack: 1000 },
+      ],
+    })
+    getTableMock
+      .mockResolvedValueOnce(privateRoom)
+      .mockResolvedValueOnce(promotedRoom)
+
+    const initialState = waitingState()
+    initialState.players = [
+      player({ playerId: otherId, username: 'host_alex', seat: 0 }),
+      player({ playerId: userId, username: 'player1', seat: 1 }),
+    ]
+    getStateMock.mockResolvedValue(initialState)
+    startMock.mockResolvedValue(playingState())
+
+    renderGame()
+
+    expect(await screen.findByText('XYZ789')).toBeInTheDocument()
+    expect(screen.getByText(/waiting for host/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /start with/i })).not.toBeInTheDocument()
+
+    const afterHandoffState = waitingState()
+    afterHandoffState.players = [
+      player({ playerId: userId, username: 'player1', seat: 1 }),
+      player({ playerId: '33333333-3333-3333-3333-333333333333', username: 'sam', seat: 2 }),
+    ]
+    act(() => {
+      useGameStore.getState().setGameState(afterHandoffState)
+    })
+
+    const startBtn = await screen.findByRole('button', { name: 'Start with 2' })
+    await userEvent.click(startBtn)
+    await waitFor(() => {
+      expect(startMock).toHaveBeenCalledWith('t1')
+    })
   })
 })

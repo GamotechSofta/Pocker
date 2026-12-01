@@ -22,7 +22,7 @@ import {
 import { ensureGuestSession } from '@/api/auth'
 import { ApiRequestError } from '@/api/errors'
 import { cancelMatchmaking, getMatchmakingTicket, joinMatchmaking } from '@/api/matchmaking'
-import { createTable, joinTable, joinTableByCode } from '@/api/tables'
+import { createPrivateRoom, getActiveTable, joinTableByCode, previewRoomByCode } from '@/api/tables'
 import { fetchWalletBalance } from '@/api/wallet'
 import { soundEngine } from '@/audio/soundEngine'
 import { LandscapeGate, useLandscapeGate } from '@/components/table/LandscapeGate'
@@ -48,6 +48,7 @@ import {
 } from '@/royal/pokerVariants'
 import { useProfileStore, type TableConfig } from '@/royal/profileStore'
 import { useAuthStore } from '@/store/authStore'
+import type { RoomPreview, TableDetail } from '@/types/api'
 import { apiErrorMessage } from '@/utils/apiError'
 import { PLAYER_CHARACTERS, photoForCharacter } from '@/utils/avatarUtils'
 import { formatChipCount } from '@/utils/cards'
@@ -194,11 +195,17 @@ export function LobbyScreen({ initialVariant }: LobbyScreenProps) {
   const [isCreatingRoom, setIsCreatingRoom] = useState(false)
   const [joinOpen, setJoinOpen] = useState(false)
   const [joinCode, setJoinCode] = useState('')
+  const [joinErrorMsg, setJoinErrorMsg] = useState<string | null>(null)
+  const [isPreviewingRoom, setIsPreviewingRoom] = useState(false)
+  const [roomPreview, setRoomPreview] = useState<RoomPreview | null>(null)
   const [isJoiningRoom, setIsJoiningRoom] = useState(false)
+  const [activeTable, setActiveTable] = useState<TableDetail | null>(null)
+  const token = useAuthStore((state) => state.token)
   const ticketRef = useRef<string | null>(null)
   const pollRef = useRef<number | null>(null)
   const enqueuingRef = useRef(false)
   const creatingRef = useRef(false)
+  const previewingRef = useRef(false)
   const joiningRef = useRef(false)
 
   const tier = BLIND_TIERS[tierIndex] ?? BLIND_TIERS[1]
@@ -226,6 +233,24 @@ export function LobbyScreen({ initialVariant }: LobbyScreenProps) {
     const timer = window.setInterval(() => void refreshWallet(), 10_000)
     return () => window.clearInterval(timer)
   }, [refreshWallet])
+
+  useEffect(() => {
+    if (!token) {
+      setActiveTable(null)
+      return
+    }
+    let cancelled = false
+    void getActiveTable()
+      .then((table) => {
+        if (!cancelled) setActiveTable(table ?? null)
+      })
+      .catch(() => {
+        if (!cancelled) setActiveTable(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [token])
 
   const stopPolling = useCallback(() => {
     if (pollRef.current !== null) {
@@ -346,7 +371,7 @@ export function LobbyScreen({ initialVariant }: LobbyScreenProps) {
   }
 
   const handleCreateRoom = async () => {
-    if (creatingRef.current || isMatchmaking || isJoiningRoom) return
+    if (creatingRef.current || isMatchmaking || isJoiningRoom || isPreviewingRoom) return
     if (walletBalance != null && walletBalance < buyIn) {
       setErrorMsg(`Insufficient balance. Need ${formatWalletAmount(buyIn, launch)} to buy in.`)
       setWalletOpen(true)
@@ -368,7 +393,7 @@ export function LobbyScreen({ initialVariant }: LobbyScreenProps) {
     const host = (displayName || 'Player').trim().slice(0, 16) || 'Player'
     try {
       await ensureGuestSession()
-      const table = await createTable({
+      const table = await createPrivateRoom({
         name: `${host}'s ${activeTitle} Room`,
         variant: config.variant,
         smallBlind: config.smallBlind,
@@ -377,7 +402,6 @@ export function LobbyScreen({ initialVariant }: LobbyScreenProps) {
         startingChips: config.startingChips,
         privateRoom: true,
       })
-      await joinTable(table.id)
       void refreshWallet()
       soundEngine.play('deal')
       enterTable(table.id)
@@ -393,29 +417,89 @@ export function LobbyScreen({ initialVariant }: LobbyScreenProps) {
     }
   }
 
-  const handleJoinRoom = async () => {
-    if (joiningRef.current || isMatchmaking || isCreatingRoom) return
-    const code = joinCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
+  const openJoinModal = () => {
+    soundEngine.unlock()
+    soundEngine.play('click')
+    setErrorMsg(null)
+    setJoinErrorMsg(null)
+    setRoomPreview(null)
+    setJoinOpen(true)
+  }
+
+  const closeJoinModal = () => {
+    soundEngine.play('click')
+    setJoinOpen(false)
+    setJoinErrorMsg(null)
+    setRoomPreview(null)
+  }
+
+  const handlePreviewRoom = async (overrideCode?: string) => {
+    if (previewingRef.current || isMatchmaking || isCreatingRoom || isJoiningRoom) return
+    const code = (overrideCode ?? joinCode).trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
     if (code.length < 4) {
-      setErrorMsg('Enter a valid room code.')
+      setJoinErrorMsg('Enter a valid room code.')
+      return
+    }
+    previewingRef.current = true
+    setIsPreviewingRoom(true)
+    setJoinErrorMsg(null)
+    soundEngine.unlock()
+    try {
+      await ensureGuestSession()
+      let preview: RoomPreview
+      try {
+        preview = await previewRoomByCode(code)
+      } catch (cause: unknown) {
+        if (cause instanceof ApiRequestError && cause.status === 401 && !useAuthStore.getState().launch && !useAuthStore.getState().sessionBlocked) {
+          useAuthStore.getState().logout()
+          await ensureGuestSession()
+          preview = await previewRoomByCode(code)
+        } else {
+          throw cause
+        }
+      }
+      setJoinCode(preview.roomCode)
+      setRoomPreview(preview)
+    } catch (cause: unknown) {
+      setRoomPreview(null)
+      setJoinErrorMsg(apiErrorMessage(cause))
+    } finally {
+      previewingRef.current = false
+      setIsPreviewingRoom(false)
+    }
+  }
+
+  const handleJoinRoom = async () => {
+    if (joiningRef.current || isMatchmaking || isCreatingRoom || isPreviewingRoom) return
+    if (!roomPreview) {
+      await handlePreviewRoom()
+      return
+    }
+    if (roomPreview.playerCount >= roomPreview.maxPlayers) {
+      setJoinErrorMsg('This room is full.')
+      return
+    }
+    if (walletBalance != null && walletBalance < roomPreview.startingChips) {
+      setJoinErrorMsg(`Insufficient balance. Need ${formatWalletAmount(roomPreview.startingChips, launch)} to buy in.`)
+      setWalletOpen(true)
       return
     }
     joiningRef.current = true
     setIsJoiningRoom(true)
-    setErrorMsg(null)
+    setJoinErrorMsg(null)
     void tryLockLandscape()
     soundEngine.unlock()
     try {
       await ensureGuestSession()
       let table
       try {
-        table = await joinTableByCode({ code })
+        table = await joinTableByCode({ code: roomPreview.roomCode })
       } catch (cause: unknown) {
         // Stale/missing token on 2nd laptop — mint a fresh guest and retry once.
         if (cause instanceof ApiRequestError && cause.status === 401 && !useAuthStore.getState().launch && !useAuthStore.getState().sessionBlocked) {
           useAuthStore.getState().logout()
           await ensureGuestSession()
-          table = await joinTableByCode({ code })
+          table = await joinTableByCode({ code: roomPreview.roomCode })
         } else {
           throw cause
         }
@@ -423,13 +507,19 @@ export function LobbyScreen({ initialVariant }: LobbyScreenProps) {
       void refreshWallet()
       setJoinOpen(false)
       setJoinCode('')
+      setRoomPreview(null)
+      setJoinErrorMsg(null)
       soundEngine.play('deal')
       enterTable(table.id)
     } catch (cause: unknown) {
-      setErrorMsg(apiErrorMessage(cause))
+      setJoinErrorMsg(apiErrorMessage(cause))
       if (cause instanceof ApiRequestError && cause.code === 'INSUFFICIENT_BALANCE') {
         setWalletOpen(true)
         void refreshWallet()
+      } else if (cause instanceof ApiRequestError && cause.code === 'GAME_ALREADY_STARTED') {
+        void previewRoomByCode(roomPreview.roomCode)
+          .then((latest) => setRoomPreview(latest))
+          .catch(() => undefined)
       }
     } finally {
       joiningRef.current = false
@@ -573,6 +663,25 @@ export function LobbyScreen({ initialVariant }: LobbyScreenProps) {
         />
 
         <main className={`cr-main${currentPage === 'CONFIGURE_TABLE' || currentPage === 'INTRO' ? ' cr-main--center' : ''}`}>
+          {activeTable && !isMatchmaking && (
+            <div className="cr-active-room-bar" role="status">
+              <div className="cr-active-room-copy">
+                <DoorOpen size={15} aria-hidden="true" />
+                <span>
+                  Active {activeTable.privateRoom && activeTable.roomCode ? `Room ${activeTable.roomCode}` : 'Table'} ·{' '}
+                  <strong>{activeTable.name}</strong> ({activeTable.players.length}/{activeTable.maxPlayers})
+                </span>
+              </div>
+              <button
+                type="button"
+                className="cr-active-room-btn"
+                onClick={() => enterTable(activeTable.id)}
+              >
+                Return to Room →
+              </button>
+            </div>
+          )}
+
           {currentPage === 'INTRO' && lockedArt && (
             <div className="cr-intro-stage">
               <section className="cr-hero-stage cr-intro-hero">
@@ -603,6 +712,13 @@ export function LobbyScreen({ initialVariant }: LobbyScreenProps) {
                   <span aria-hidden>→</span>
                 </button>
                 <div className="cr-intro-links">
+                  <button
+                    type="button"
+                    className="cr-nav-btn cr-nav-btn--boxed"
+                    onClick={openJoinModal}
+                  >
+                    <Link2 size={15} aria-hidden="true" /> Join Room
+                  </button>
                   {showTournamentsInApp() && (
                     <Link className="cr-nav-btn cr-nav-btn--boxed" to={paths.tournaments}
                       onClick={() => soundEngine.play('click')}>
@@ -635,16 +751,26 @@ export function LobbyScreen({ initialVariant }: LobbyScreenProps) {
                   <span className="cr-hero-gem" aria-hidden />
                 </div>
 
-                {showTournamentsInApp() && (
-                  <Link
-                    className="cr-tournaments-btn"
-                    to={paths.tournaments}
-                    onClick={() => soundEngine.play('click')}
+                <div className="cr-hero-actions">
+                  {showTournamentsInApp() && (
+                    <Link
+                      className="cr-tournaments-btn"
+                      to={paths.tournaments}
+                      onClick={() => soundEngine.play('click')}
+                    >
+                      <Trophy size={17} aria-hidden="true" />
+                      <span>Tournaments</span>
+                    </Link>
+                  )}
+                  <button
+                    type="button"
+                    className="cr-join-lobby-btn"
+                    onClick={openJoinModal}
                   >
-                    <Trophy size={17} aria-hidden="true" />
-                    <span>Tournaments</span>
-                  </Link>
-                )}
+                    <Link2 size={16} aria-hidden="true" />
+                    <span>Join Room</span>
+                  </button>
+                </div>
               </section>
 
               <div className={`cr-variants-grid${variantLocked ? ' cr-variants-grid--single' : ''}`}>
@@ -840,7 +966,7 @@ export function LobbyScreen({ initialVariant }: LobbyScreenProps) {
                         soundEngine.play('click')
                         void handleCreateRoom()
                       }}
-                      disabled={isMatchmaking || isCreatingRoom || isJoiningRoom}
+                      disabled={isMatchmaking || isCreatingRoom || isJoiningRoom || isPreviewingRoom}
                     >
                       <DoorOpen size={15} />
                       {isCreatingRoom ? 'CREATING…' : 'CREATE ROOM'}
@@ -848,13 +974,8 @@ export function LobbyScreen({ initialVariant }: LobbyScreenProps) {
                     <button
                       type="button"
                       className="cr-btn-emerald"
-                      onClick={() => {
-                        soundEngine.unlock()
-                        soundEngine.play('click')
-                        setErrorMsg(null)
-                        setJoinOpen(true)
-                      }}
-                      disabled={isMatchmaking || isCreatingRoom || isJoiningRoom}
+                      onClick={openJoinModal}
+                      disabled={isMatchmaking || isCreatingRoom || isJoiningRoom || isPreviewingRoom}
                     >
                       <Link2 size={15} />
                       JOIN ROOM
@@ -876,56 +997,168 @@ export function LobbyScreen({ initialVariant }: LobbyScreenProps) {
               <div className="cr-modal-head">
                 <div>
                   <h2>JOIN ROOM</h2>
-                  <p>ENTER THE HOST&apos;S CODE</p>
+                  <p>{roomPreview ? 'CONFIRM ROOM & BUY-IN' : 'ENTER THE HOST\u0027S CODE'}</p>
                 </div>
                 <button
                   type="button"
                   className="cr-icon-close"
                   aria-label="Close"
-                  onClick={() => {
-                    soundEngine.play('click')
-                    setJoinOpen(false)
-                    setErrorMsg(null)
-                  }}
+                  onClick={closeJoinModal}
                 >
                   <X size={16} />
                 </button>
               </div>
-              <label className="cr-code-label" htmlFor="join-room-code">
-                Room code
-              </label>
-              <input
-                id="join-room-code"
-                className="cr-code-input"
-                value={joinCode}
-                autoFocus
-                autoComplete="off"
-                spellCheck={false}
-                maxLength={12}
-                placeholder="ABC123"
-                onChange={(event) => setJoinCode(event.target.value.toUpperCase())}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') void handleJoinRoom()
-                }}
-              />
-              {errorMsg && (
-                <div className="cr-error" role="alert">
-                  {errorMsg}
-                </div>
+
+              {!roomPreview ? (
+                <>
+                  <label className="cr-code-label" htmlFor="join-room-code">
+                    Room code
+                  </label>
+                  <input
+                    id="join-room-code"
+                    className="cr-code-input"
+                    value={joinCode}
+                    autoFocus
+                    autoComplete="off"
+                    spellCheck={false}
+                    maxLength={12}
+                    placeholder="ABC123"
+                    onChange={(event) => {
+                      setJoinCode(event.target.value.toUpperCase())
+                      setJoinErrorMsg(null)
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') void handlePreviewRoom()
+                    }}
+                  />
+                  {joinErrorMsg && (
+                    <div className="cr-error" role="alert">
+                      {joinErrorMsg}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    className="cr-btn-primary"
+                    style={{ width: '100%' }}
+                    disabled={isPreviewingRoom || joinCode.trim().length < 4}
+                    onClick={() => {
+                      soundEngine.play('click')
+                      void handlePreviewRoom()
+                    }}
+                  >
+                    <KeyRound size={16} />
+                    {isPreviewingRoom ? 'CHECKING CODE…' : 'FIND ROOM'}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <section className="cr-room-preview" aria-label="Room preview">
+                    <div className="cr-room-preview__head">
+                      <strong>{roomPreview.name}</strong>
+                      <span className="cr-room-preview__variant">{variantTitle(roomPreview.variant)}</span>
+                    </div>
+                    <div className="cr-room-preview__grid">
+                      <div className="cr-room-preview__cell">
+                        <span>Blinds</span>
+                        <strong>
+                          {formatChipCount(roomPreview.smallBlind)}/{formatChipCount(roomPreview.bigBlind)}
+                        </strong>
+                      </div>
+                      <div className="cr-room-preview__cell">
+                        <span>Buy-in</span>
+                        <strong>🪙 {formatChipCount(roomPreview.startingChips)}</strong>
+                      </div>
+                      <div className="cr-room-preview__cell">
+                        <span>Seats</span>
+                        <strong>
+                          {roomPreview.playerCount}/{roomPreview.maxPlayers}
+                        </strong>
+                      </div>
+                    </div>
+                    {roomPreview.playerCount >= roomPreview.maxPlayers && (
+                      <p className="cr-room-preview__note">This room is currently full.</p>
+                    )}
+                    {roomPreview.handInProgress && roomPreview.playerCount < roomPreview.maxPlayers && (
+                      <p className="cr-room-preview__note">
+                        Hand in progress — wait a few seconds and click Refresh to join before the next deal.
+                      </p>
+                    )}
+                    {walletBalance != null && walletBalance < roomPreview.startingChips && (
+                      <p className="cr-room-preview__note">
+                        Insufficient wallet balance (need {formatWalletAmount(roomPreview.startingChips, launch)}).
+                      </p>
+                    )}
+                  </section>
+
+                  {joinErrorMsg && (
+                    <div className="cr-error" role="alert">
+                      {joinErrorMsg}
+                    </div>
+                  )}
+
+                  {walletBalance != null && walletBalance < roomPreview.startingChips ? (
+                    <button
+                      type="button"
+                      className="cr-btn-primary"
+                      style={{ width: '100%' }}
+                      onClick={() => {
+                        soundEngine.play('click')
+                        setWalletOpen(true)
+                      }}
+                    >
+                      <Coins size={16} />
+                      OPEN WALLET TO BUY IN
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="cr-btn-primary"
+                      style={{ width: '100%' }}
+                      disabled={
+                        isJoiningRoom
+                        || roomPreview.playerCount >= roomPreview.maxPlayers
+                        || roomPreview.handInProgress
+                      }
+                      onClick={() => {
+                        soundEngine.play('click')
+                        void handleJoinRoom()
+                      }}
+                    >
+                      <KeyRound size={16} />
+                      {isJoiningRoom
+                        ? 'JOINING…'
+                        : `BUY IN 🪙${formatChipCount(roomPreview.startingChips)} & JOIN`}
+                    </button>
+                  )}
+
+                  <div className="cr-room-preview__subactions">
+                    <button
+                      type="button"
+                      className="cr-btn-emerald"
+                      disabled={isPreviewingRoom || isJoiningRoom}
+                      onClick={() => {
+                        soundEngine.play('click')
+                        void handlePreviewRoom(roomPreview.roomCode)
+                      }}
+                    >
+                      <RotateCw size={14} />
+                      {isPreviewingRoom ? 'REFRESHING…' : 'REFRESH'}
+                    </button>
+                    <button
+                      type="button"
+                      className="cr-btn-emerald"
+                      disabled={isPreviewingRoom || isJoiningRoom}
+                      onClick={() => {
+                        soundEngine.play('click')
+                        setRoomPreview(null)
+                        setJoinErrorMsg(null)
+                      }}
+                    >
+                      CHANGE CODE
+                    </button>
+                  </div>
+                </>
               )}
-              <button
-                type="button"
-                className="cr-btn-primary"
-                style={{ width: '100%' }}
-                disabled={isJoiningRoom || joinCode.trim().length < 4}
-                onClick={() => {
-                  soundEngine.play('click')
-                  void handleJoinRoom()
-                }}
-              >
-                <KeyRound size={16} />
-                {isJoiningRoom ? 'JOINING…' : 'JOIN TABLE'}
-              </button>
             </div>
           </div>
         )}

@@ -264,6 +264,22 @@ export function GamePage({ tournament = false, assignment }: { tournament?: bool
   }, [connectionStatus, loadStandings, tournament])
 
   useEffect(() => {
+    if (tournament || !state?.players || !table) return
+    const liveIds = state.players.map((player) => player.playerId).join(',')
+    const tableIds = table.players.map((player) => player.playerId).join(',')
+    if (!liveIds || liveIds === tableIds) return
+    let cancelled = false
+    void Promise.resolve(getTable(gameId))
+      .then((updated) => {
+        if (!cancelled && alive.current && updated) setTable(updated)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [gameId, state?.players, table, tournament])
+
+  useEffect(() => {
     if (!leaderboard) return
     if (leaderboard.viewer?.status === 'ELIMINATED') {
       navigate(paths.tournamentEliminated(tournamentId), { replace: true })
@@ -472,12 +488,35 @@ export function GamePage({ tournament = false, assignment }: { tournament?: bool
   async function onCopyRoomCode() {
     if (!roomCode) return
     soundEngine.play('click')
+    let copied = false
     try {
-      await navigator.clipboard.writeText(roomCode)
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(roomCode)
+        copied = true
+      }
+    } catch {
+      copied = false
+    }
+    if (!copied && typeof document !== 'undefined') {
+      try {
+        const input = document.createElement('textarea')
+        input.value = roomCode
+        input.setAttribute('readonly', '')
+        input.style.position = 'fixed'
+        input.style.opacity = '0'
+        document.body.appendChild(input)
+        input.select()
+        copied = document.execCommand('copy')
+        document.body.removeChild(input)
+      } catch {
+        copied = false
+      }
+    }
+    if (copied) {
       setCodeCopied(true)
       window.setTimeout(() => setCodeCopied(false), 1600)
-    } catch {
-      setToast('Could not copy code')
+    } else {
+      setToast('Copy blocked by browser — select the room code above')
     }
   }
 

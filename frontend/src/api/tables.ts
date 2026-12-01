@@ -1,5 +1,5 @@
 import { http } from '@/api/http'
-import type { CreateTableRequest, JoinByCodeRequest, JoinTableRequest, TableDetail, TableSummary } from '@/types/api'
+import type { CreateTableRequest, JoinByCodeRequest, JoinTableRequest, RoomPreview, TableDetail, TableSummary } from '@/types/api'
 import type { TableState } from '@/types/game'
 
 export function listTables(): Promise<TableSummary[]> {
@@ -11,6 +11,21 @@ export function createTable(request: CreateTableRequest): Promise<TableDetail> {
     method: 'POST',
     body: JSON.stringify(request),
   })
+}
+
+export function createPrivateRoom(request: CreateTableRequest): Promise<TableDetail> {
+  return http<TableDetail>('/api/tables/private', {
+    method: 'POST',
+    body: JSON.stringify(request),
+  })
+}
+
+export async function getActiveTable(): Promise<TableDetail | null> {
+  return (await http<TableDetail | undefined>('/api/tables/active')) ?? null
+}
+
+export function previewRoomByCode(code: string): Promise<RoomPreview> {
+  return http<RoomPreview>(`/api/tables/code/${encodeURIComponent(code)}`)
 }
 
 export function getTable(tableId: string): Promise<TableDetail> {

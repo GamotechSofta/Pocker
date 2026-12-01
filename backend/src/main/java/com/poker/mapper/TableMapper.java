@@ -45,11 +45,22 @@ public final class TableMapper {
                 table.getPlayers().size(),
                 table.getStatus().name(),
                 table.isPrivateRoom(),
-                table.getRoomCode()
+                table.isPrivateRoom() ? null : table.getRoomCode()
         );
     }
 
     public static TableDetailResponse toDetail(PokerTable table) {
+        return toDetail(table, true);
+    }
+
+    public static TableDetailResponse toDetailForViewer(PokerTable table, UUID viewerId) {
+        boolean authorized = !table.isPrivateRoom()
+                || (viewerId != null && (viewerId.equals(table.getCreatedById())
+                        || table.getPlayers().stream().anyMatch(player -> viewerId.equals(player.getUserId()))));
+        return toDetail(table, authorized);
+    }
+
+    private static TableDetailResponse toDetail(PokerTable table, boolean exposeRoomCode) {
         List<SeatedPlayerResponse> players = table.getPlayers().stream()
                 .map(TableMapper::toSeatedPlayer)
                 .toList();
@@ -65,7 +76,7 @@ public final class TableMapper {
                 table.getCreatedById(),
                 table.getCreatedAt(),
                 players,
-                table.getRoomCode(),
+                exposeRoomCode ? table.getRoomCode() : null,
                 table.isPrivateRoom()
         );
     }

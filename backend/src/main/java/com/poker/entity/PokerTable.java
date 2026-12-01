@@ -188,6 +188,10 @@ public class PokerTable extends BaseDocument {
         return createdById;
     }
 
+    public void setCreatedById(UUID createdById) {
+        this.createdById = createdById;
+    }
+
     public String getRoomCode() {
         return roomCode;
     }

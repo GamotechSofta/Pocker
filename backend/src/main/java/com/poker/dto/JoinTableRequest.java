@@ -8,9 +8,15 @@ public record JoinTableRequest(
         @Max(9)
         Integer seat,
         /** When set, buy-in was already debited during matchmaking (escrow id). */
-        String prepaidEscrowId
+        String prepaidEscrowId,
+        /** Required when joining a private room directly via /join. */
+        String roomCode
 ) {
     public JoinTableRequest(Integer seat) {
-        this(seat, null);
+        this(seat, null, null);
+    }
+
+    public JoinTableRequest(Integer seat, String prepaidEscrowId) {
+        this(seat, prepaidEscrowId, null);
     }
 }

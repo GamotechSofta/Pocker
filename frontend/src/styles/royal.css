@@ -1016,12 +1016,13 @@ body.simulated-landscape .game-frame--tournament .table-perimeter-seats .opponen
 .join-wait--private {
   flex-direction: column;
   align-items: stretch;
-  gap: 8px;
-  width: min(86cqw, 300px);
-  max-width: min(86cqw, 300px);
-  padding: 10px 12px;
+  gap: clamp(5px, 1cqh, 8px);
+  width: min(86cqw, 308px);
+  max-width: min(86cqw, 308px);
+  padding: clamp(7px, 1.3cqh, 10px) clamp(9px, 1.4cqw, 12px);
   pointer-events: auto;
   text-align: center;
+  z-index: 16;
 }
 
 .join-wait--private .join-wait-copy {
@@ -1034,7 +1035,7 @@ body.simulated-landscape .game-frame--tournament .table-perimeter-seats .opponen
   justify-content: center;
   gap: 8px;
   flex-wrap: wrap;
-  padding: 8px 10px;
+  padding: clamp(5px, 1cqh, 8px) 10px;
   border-radius: 8px;
   background: rgba(0, 0, 0, 0.35);
   border: 1px solid rgba(245, 197, 66, 0.35);
@@ -1050,11 +1051,13 @@ body.simulated-landscape .game-frame--tournament .table-perimeter-seats .opponen
 }
 
 .room-code-value {
-  font-size: clamp(18px, 3.2cqw, 26px);
+  font-size: clamp(16px, min(3cqw, 4.4cqh), 26px);
   font-weight: 900;
-  letter-spacing: 0.28em;
+  letter-spacing: 0.24em;
   color: #ffe58a;
   font-variant-numeric: tabular-nums;
+  user-select: all;
+  -webkit-user-select: text;
 }
 
 .room-code-copy,
@@ -1079,11 +1082,11 @@ body.simulated-landscape .game-frame--tournament .table-perimeter-seats .opponen
 
 .room-start-btn {
   width: 100%;
-  padding: 9px 12px;
+  padding: clamp(7px, 1.3cqh, 9px) 12px;
   border-radius: 999px;
   background: linear-gradient(180deg, #ffe58a 0%, #f5c542 42%, #d4a017 100%);
   color: #2a1a06;
-  font-size: 13px;
+  font-size: clamp(11.5px, min(1.8cqw, 2.8cqh), 13px);
   letter-spacing: 0.06em;
 }
 
@@ -9485,6 +9488,71 @@ body.simulated-landscape .bcb-action {
 
 .table-menu-leave:active {
   transform: translateY(1px);
+}
+
+@media (max-height: 560px) {
+  .join-wait--private {
+    top: calc(100% + 6px);
+    width: min(90cqw, 330px);
+    max-width: min(90cqw, 330px);
+    padding: 6px 10px;
+    gap: 4px;
+  }
+
+  .join-wait--private .room-code-panel {
+    flex-wrap: nowrap;
+    padding: 4px 8px;
+    gap: 6px;
+  }
+
+  .join-wait--private .room-code-label {
+    width: auto;
+    font-size: 9px;
+  }
+
+  .join-wait--private .room-code-value {
+    font-size: clamp(14px, 3.6cqh, 19px);
+    letter-spacing: 0.16em;
+  }
+
+  .join-wait--private .room-start-btn {
+    padding: 6px 10px;
+    font-size: 11px;
+  }
+}
+
+body.simulated-landscape .join-wait--private,
+body.mobile-landscape-play .join-wait--private {
+  top: calc(100% + 6px);
+  width: min(90cqw, 330px);
+  max-width: min(90cqw, 330px);
+  padding: 6px 10px;
+  gap: 4px;
+}
+
+body.simulated-landscape .join-wait--private .room-code-panel,
+body.mobile-landscape-play .join-wait--private .room-code-panel {
+  flex-wrap: nowrap;
+  padding: 4px 8px;
+  gap: 6px;
+}
+
+body.simulated-landscape .join-wait--private .room-code-label,
+body.mobile-landscape-play .join-wait--private .room-code-label {
+  width: auto;
+  font-size: 9px;
+}
+
+body.simulated-landscape .join-wait--private .room-code-value,
+body.mobile-landscape-play .join-wait--private .room-code-value {
+  font-size: clamp(14px, 3.6cqh, 19px);
+  letter-spacing: 0.16em;
+}
+
+body.simulated-landscape .join-wait--private .room-start-btn,
+body.mobile-landscape-play .join-wait--private .room-start-btn {
+  padding: 6px 10px;
+  font-size: 11px;
 }
 
 /* Fallback when container queries unavailable */

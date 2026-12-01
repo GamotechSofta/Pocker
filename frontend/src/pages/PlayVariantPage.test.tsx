@@ -3,6 +3,8 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getMatchmakingTicket, joinMatchmaking } from '@/api/matchmaking'
+import { createPrivateRoom, joinTableByCode, previewRoomByCode } from '@/api/tables'
+import { useProfileStore } from '@/royal/profileStore'
 import { appRouteObjects } from '@/routes/appRouteObjects'
 import { useAuthStore } from '@/store/authStore'
 
@@ -15,6 +17,9 @@ vi.mock('@/api/matchmaking', () => ({
 vi.mock('@/api/tables', () => ({
   listTables: vi.fn().mockResolvedValue([]),
   createTable: vi.fn(),
+  createPrivateRoom: vi.fn(),
+  getActiveTable: vi.fn().mockResolvedValue(null),
+  previewRoomByCode: vi.fn(),
   getTable: vi.fn().mockReturnValue(new Promise(() => {})),
   joinTable: vi.fn(),
   joinTableByCode: vi.fn(),
@@ -43,6 +48,9 @@ vi.mock('@/services/gameSocket', () => ({
 
 const matchMock = vi.mocked(joinMatchmaking)
 const ticketMock = vi.mocked(getMatchmakingTicket)
+const createPrivateMock = vi.mocked(createPrivateRoom)
+const previewRoomMock = vi.mocked(previewRoomByCode)
+const joinByCodeMock = vi.mocked(joinTableByCode)
 
 function renderAt(path: string) {
   const router = createMemoryRouter(appRouteObjects, { initialEntries: [path] })
@@ -53,8 +61,16 @@ function renderAt(path: string) {
 describe('stake setup and matchmaking', () => {
   beforeEach(() => {
     localStorage.clear()
+    useProfileStore.setState({
+      displayName: 'Player',
+      lastConfig: null,
+      rematchPending: false,
+    })
     matchMock.mockReset()
     ticketMock.mockReset()
+    createPrivateMock.mockReset()
+    previewRoomMock.mockReset()
+    joinByCodeMock.mockReset()
     useAuthStore.setState({
       token: 'jwt-token',
       user: {
@@ -114,5 +130,86 @@ describe('stake setup and matchmaking', () => {
     const [changeGame] = await screen.findAllByRole('button', { name: /change game/i })
     await userEvent.click(changeGame!)
     expect(await screen.findByRole('heading', { name: /choose your poker/i })).toBeInTheDocument()
+  })
+
+  it('creates a private room atomically and enters the room', async () => {
+    createPrivateMock.mockResolvedValue({
+      id: 'room-1',
+      name: "player1's Hold'em Room",
+      variant: 'TEXAS_HOLDEM',
+      smallBlind: 10,
+      bigBlind: 20,
+      startingChips: 1000,
+      maxPlayers: 6,
+      status: 'WAITING',
+      createdBy: '11111111-1111-1111-1111-111111111111',
+      createdAt: '2026-01-01T00:00:00Z',
+      players: [{ playerId: '11111111-1111-1111-1111-111111111111', username: 'player1', seat: 0, chipStack: 1000 }],
+      privateRoom: true,
+      roomCode: 'XYZ789',
+    })
+    const router = renderAt('/play/TEXAS_HOLDEM')
+
+    await userEvent.click(await screen.findByRole('button', { name: /create room/i }))
+    await waitFor(() => {
+      expect(createPrivateMock).toHaveBeenCalledWith({
+        name: "Player's Texas Hold'em Room",
+        variant: 'TEXAS_HOLDEM',
+        smallBlind: 10,
+        bigBlind: 20,
+        maxPlayers: 6,
+        startingChips: 1000,
+        privateRoom: true,
+      })
+      expect(router.state.location.pathname).toBe('/game/room-1')
+    })
+  })
+
+  it('previews room details from the main lobby before buying in by code', async () => {
+    previewRoomMock.mockResolvedValue({
+      id: 'room-2',
+      name: "Host's Omaha Room",
+      variant: 'OMAHA',
+      smallBlind: 25,
+      bigBlind: 50,
+      startingChips: 2500,
+      maxPlayers: 6,
+      playerCount: 1,
+      status: 'WAITING',
+      handInProgress: false,
+      roomCode: 'K9M4PQ',
+    })
+    joinByCodeMock.mockResolvedValue({
+      id: 'room-2',
+      name: "Host's Omaha Room",
+      variant: 'OMAHA',
+      smallBlind: 25,
+      bigBlind: 50,
+      startingChips: 2500,
+      maxPlayers: 6,
+      status: 'WAITING',
+      createdBy: '22222222-2222-2222-2222-222222222222',
+      createdAt: '2026-01-01T00:00:00Z',
+      players: [],
+      privateRoom: true,
+      roomCode: 'K9M4PQ',
+    })
+    const router = renderAt('/')
+
+    await userEvent.click(await screen.findByRole('button', { name: /join room/i }))
+    const codeInput = await screen.findByLabelText('Room code')
+    await userEvent.type(codeInput, 'k9m4pq')
+    await userEvent.click(screen.getByRole('button', { name: /find room/i }))
+
+    expect(await screen.findByRole('region', { name: 'Room preview' })).toBeInTheDocument()
+    expect(screen.getByText("Host's Omaha Room")).toBeInTheDocument()
+    expect(screen.getByText('Omaha')).toBeInTheDocument()
+    expect(joinByCodeMock).not.toHaveBeenCalled()
+
+    await userEvent.click(screen.getByRole('button', { name: /buy in 🪙2,500 & join/i }))
+    await waitFor(() => {
+      expect(joinByCodeMock).toHaveBeenCalledWith({ code: 'K9M4PQ' })
+      expect(router.state.location.pathname).toBe('/game/room-2')
+    })
   })
 })

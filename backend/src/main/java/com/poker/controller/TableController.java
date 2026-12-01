@@ -3,6 +3,7 @@ package com.poker.controller;
 import com.poker.dto.CreateTableRequest;
 import com.poker.dto.JoinByCodeRequest;
 import com.poker.dto.JoinTableRequest;
+import com.poker.dto.RoomPreviewResponse;
 import com.poker.dto.TableDetailResponse;
 import com.poker.dto.TableStateResponse;
 import com.poker.dto.TableSummaryResponse;
@@ -12,6 +13,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -53,10 +55,37 @@ public class TableController {
         return tableService.createTable(userId(jwt), request);
     }
 
+    @PostMapping("/private")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Create a private room and seat the host atomically")
+    public TableDetailResponse createPrivateRoom(
+            @AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody CreateTableRequest request
+    ) {
+        return tableService.createPrivateRoom(userId(jwt), request);
+    }
+
+    @GetMapping("/active")
+    @Operation(summary = "Get the caller's currently seated cash table, if any")
+    public ResponseEntity<TableDetailResponse> active(@AuthenticationPrincipal Jwt jwt) {
+        return tableService.activeTable(userId(jwt))
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    @GetMapping("/code/{code}")
+    @Operation(summary = "Preview a private room by invite code without joining or debiting")
+    public RoomPreviewResponse previewByCode(@PathVariable String code) {
+        return tableService.previewByRoomCode(code);
+    }
+
     @GetMapping("/{id}")
     @Operation(summary = "Get a table")
-    public TableDetailResponse get(@PathVariable UUID id) {
-        return tableService.getTable(id);
+    public TableDetailResponse get(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+        return tableService.getTable(id, userId(jwt));
     }
 
     @PostMapping("/join-by-code")

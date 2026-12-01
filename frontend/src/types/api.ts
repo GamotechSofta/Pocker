@@ -96,12 +96,27 @@ export type CreateTableRequest = {
   privateRoom?: boolean
 }
 
+export type RoomPreview = {
+  id: string
+  name: string
+  variant: string
+  smallBlind: number
+  bigBlind: number
+  startingChips: number
+  maxPlayers: number
+  playerCount: number
+  status: string
+  handInProgress: boolean
+  roomCode: string
+}
+
 export type JoinByCodeRequest = {
   code: string
 }
 
 export type JoinTableRequest = {
   seat?: number
+  roomCode?: string
 }
 
 export type MatchmakingRequest = {

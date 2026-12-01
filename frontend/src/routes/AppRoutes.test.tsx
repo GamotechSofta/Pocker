@@ -28,6 +28,9 @@ vi.mock('@/api/auth', () => {
 vi.mock('@/api/tables', () => ({
   listTables: vi.fn().mockResolvedValue([]),
   createTable: vi.fn(),
+  createPrivateRoom: vi.fn(),
+  getActiveTable: vi.fn().mockResolvedValue(null),
+  previewRoomByCode: vi.fn(),
   getTable: vi.fn(),
   joinTable: vi.fn(),
   joinTableByCode: vi.fn(),

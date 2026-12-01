@@ -5,13 +5,16 @@ import com.poker.config.WalletProperties;
 import com.poker.dto.CreateTableRequest;
 import com.poker.dto.GameActionRequest;
 import com.poker.dto.JoinTableRequest;
+import com.poker.dto.RoomPreviewResponse;
 import com.poker.dto.TableDetailResponse;
 import com.poker.dto.TableStateResponse;
+import com.poker.dto.TableSummaryResponse;
 import com.poker.entity.PokerTable;
 import com.poker.entity.TableStatus;
 import com.poker.entity.User;
 import com.poker.exception.ApiException;
 import com.poker.exception.ErrorCodes;
+import com.poker.exception.InvalidGameActionException;
 import com.poker.game.engine.GameStatus;
 import com.poker.game.engine.PlayerState;
 import com.poker.game.engine.TexasHoldemEngine;
@@ -57,6 +60,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -96,6 +100,11 @@ class TableServiceDurableSettlementTest {
             tables.put(t.getId(), t);
             return t;
         });
+        doAnswer(inv -> {
+            PokerTable t = inv.getArgument(0);
+            tables.remove(t.getId());
+            return null;
+        }).when(tableRepo).delete(any(PokerTable.class));
         when(tableRepo.findById(any(UUID.class))).thenAnswer(inv -> Optional.ofNullable(tables.get(inv.<UUID>getArgument(0))));
         when(tableRepo.findAllByOrderByCreatedAtDesc()).thenAnswer(inv -> new ArrayList<>(tables.values()));
         when(tableRepo.findCashTablesByPlayersUserId(any(UUID.class))).thenAnswer(inv -> {
@@ -411,5 +420,92 @@ class TableServiceDurableSettlementTest {
         assertEquals(HttpStatus.UNAUTHORIZED, ex.getStatus());
         assertEquals("OPERATOR_SESSION_EXPIRED", ex.getCode());
         assertEquals(0, tables.get(tableId).getPlayers().size());
+    }
+
+    @Test
+    void createPrivateRoomIsAtomicAndHidesPrivateRoomsFromPublicListing() {
+        AtomicBoolean failDebit = new AtomicBoolean(true);
+        when(operationsWalletClient.transfer(
+                anyString(), anyString(), anyString(), any(), any(), anyString(), anyString(), anyInt(), anyString()))
+                .thenAnswer(inv -> {
+                    if (failDebit.get()) {
+                        throw new ApiException(HttpStatus.BAD_GATEWAY, ErrorCodes.WALLET_UNAVAILABLE, "gateway down");
+                    }
+                    return new BigDecimal("1000");
+                });
+
+        CreateTableRequest req = new CreateTableRequest("Host VIP Room", "OMAHA", 10, 20, 6, 200, true);
+        ApiException failed = assertThrows(ApiException.class, () -> tableService.createPrivateRoom(player1.getId(), req));
+        assertEquals(ErrorCodes.WALLET_UNAVAILABLE, failed.getCode());
+        assertTrue(tables.isEmpty());
+
+        failDebit.set(false);
+        TableDetailResponse created = tableService.createPrivateRoom(player1.getId(), req);
+        assertTrue(created.privateRoom());
+        assertNotEquals(null, created.roomCode());
+        assertEquals(1, created.players().size());
+
+        List<TableSummaryResponse> publicTables = tableService.listTables();
+        assertTrue(publicTables.isEmpty());
+        assertEquals(null, tableService.getTable(created.id(), player2.getId()).roomCode());
+        assertEquals(created.roomCode(), tableService.getTable(created.id(), player1.getId()).roomCode());
+    }
+
+    @Test
+    void privateRoomRequiresInviteCodeTransfersHostAndDeletesWhenEmpty() {
+        when(operationsWalletClient.transfer(
+                anyString(), anyString(), anyString(), any(), any(), anyString(), anyString(), anyInt(), anyString()))
+                .thenReturn(new BigDecimal("1000"));
+
+        TableDetailResponse room = tableService.createPrivateRoom(
+                player1.getId(),
+                new CreateTableRequest("Friends Table", "PINEAPPLE", 10, 20, 6, 200, true));
+
+        assertThrows(InvalidGameActionException.class, () ->
+                tableService.joinTable(room.id(), player2.getId(), new JoinTableRequest(null)));
+
+        RoomPreviewResponse preview = tableService.previewByRoomCode(room.roomCode());
+        assertEquals("PINEAPPLE", preview.variant());
+        assertEquals(1, preview.playerCount());
+        assertFalse(preview.handInProgress());
+
+        TableDetailResponse joined = tableService.joinByRoomCode(player2.getId(), room.roomCode());
+        assertEquals(2, joined.players().size());
+
+        TableDetailResponse afterCreatorLeave = tableService.leaveTable(room.id(), player1.getId());
+        assertEquals(1, afterCreatorLeave.players().size());
+        assertEquals(player2.getId(), afterCreatorLeave.createdBy());
+        assertEquals(player2.getId(), tables.get(room.id()).getCreatedById());
+
+        tableService.leaveTable(room.id(), player2.getId());
+        assertTrue(tables.isEmpty());
+    }
+
+    @Test
+    void failedMidHandJoinPreservesExistingSeat() {
+        when(operationsWalletClient.transfer(
+                anyString(), anyString(), anyString(), any(), any(), anyString(), anyString(), anyInt(), anyString()))
+                .thenReturn(new BigDecimal("1000"));
+
+        User player3 = new User(UUID.randomUUID(), "charlie", "charlie@operator.local", "hash");
+        users.put(player3.getId(), player3);
+        sessions.put(player3.getId().toString(), new OperatorSession(
+                player3.getId().toString(), "tok-charlie", "DPBOSS", "42", "POKER_HOLDEM",
+                "charlie", "ext-charlie", "INR", "en", null, null));
+
+        TableDetailResponse roomA = tableService.createPrivateRoom(
+                player1.getId(),
+                new CreateTableRequest("Room A", "TEXAS_HOLDEM", 10, 20, 6, 200, true));
+        tableService.joinByRoomCode(player2.getId(), roomA.roomCode());
+        tableService.startTable(roomA.id(), player1.getId());
+
+        TableDetailResponse roomB = tableService.createPrivateRoom(
+                player3.getId(),
+                new CreateTableRequest("Room B", "TEXAS_HOLDEM", 10, 20, 6, 200, true));
+
+        var ex = assertThrows(com.poker.game.engine.GameActionException.class, () ->
+                tableService.joinByRoomCode(player3.getId(), roomA.roomCode()));
+        assertEquals(ErrorCodes.GAME_ALREADY_STARTED, ex.getCode());
+        assertEquals(roomB.id(), tableService.seatedTableId(player3.getId()).orElse(null));
     }
 }

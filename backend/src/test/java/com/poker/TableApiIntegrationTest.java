@@ -1,6 +1,7 @@
 package com.poker;
 
 import com.poker.dto.AuthResponse;
+import com.poker.dto.RoomPreviewResponse;
 import com.poker.dto.TableDetailResponse;
 import com.poker.dto.TableStateResponse;
 import com.poker.dto.TableSummaryResponse;
@@ -533,6 +534,116 @@ class TableApiIntegrationTest extends AbstractMongoTest {
         );
         assertEquals(HttpStatus.CONFLICT, already.getStatusCode());
         assertTrue(already.getResponseBodyAsString().contains("GAME_ALREADY_STARTED"));
+    }
+
+    @Test
+    void privateRoomAtomicCreatePreviewCodeJoinActiveAndHostHandoff() {
+        RestClient client = client();
+        String tokenA = register(client, uniqueName());
+        String tokenB = register(client, uniqueName());
+        String tokenC = register(client, uniqueName());
+
+        ResponseEntity<TableDetailResponse> created = client.post()
+                .uri("/api/tables/private")
+                .header("Authorization", bearer(tokenA))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("""
+                        {"name":"Pineapple Friends","variant":"PINEAPPLE","smallBlind":10,"bigBlind":20,"maxPlayers":3,"startingChips":1000,"privateRoom":true}
+                        """)
+                .retrieve()
+                .toEntity(TableDetailResponse.class);
+        assertEquals(HttpStatus.CREATED, created.getStatusCode());
+        TableDetailResponse room = created.getBody();
+        assertNotNull(room);
+        assertTrue(room.privateRoom());
+        assertNotNull(room.roomCode());
+        assertEquals(1, room.players().size());
+
+        List<TableSummaryResponse> listed = client.get()
+                .uri("/api/tables")
+                .header("Authorization", bearer(tokenB))
+                .retrieve()
+                .body(new ParameterizedTypeReference<>() {
+                });
+        assertNotNull(listed);
+        assertTrue(listed.stream().noneMatch(item -> item.id().equals(room.id())));
+
+        TableDetailResponse outsiderDetail = client.get()
+                .uri("/api/tables/{id}", room.id())
+                .header("Authorization", bearer(tokenB))
+                .retrieve()
+                .body(TableDetailResponse.class);
+        assertNotNull(outsiderDetail);
+        assertEquals(null, outsiderDetail.roomCode());
+
+        RoomPreviewResponse preview = client.get()
+                .uri("/api/tables/code/{code}", room.roomCode())
+                .header("Authorization", bearer(tokenB))
+                .retrieve()
+                .body(RoomPreviewResponse.class);
+        assertNotNull(preview);
+        assertEquals("PINEAPPLE", preview.variant());
+        assertEquals(1000, preview.startingChips());
+        assertEquals(1, preview.playerCount());
+        assertFalse(preview.handInProgress());
+
+        RestClientResponseException directNoCode = assertThrows(RestClientResponseException.class, () ->
+                client.post()
+                        .uri("/api/tables/{id}/join", room.id())
+                        .header("Authorization", bearer(tokenB))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{}")
+                        .retrieve()
+                        .toBodilessEntity()
+        );
+        assertEquals(HttpStatus.BAD_REQUEST, directNoCode.getStatusCode());
+
+        TableDetailResponse joinedB = client.post()
+                .uri("/api/tables/join-by-code")
+                .header("Authorization", bearer(tokenB))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("""
+                        {"code":"%s"}
+                        """.formatted(room.roomCode()))
+                .retrieve()
+                .body(TableDetailResponse.class);
+        assertNotNull(joinedB);
+        assertEquals(2, joinedB.players().size());
+
+        TableDetailResponse activeB = client.get()
+                .uri("/api/tables/active")
+                .header("Authorization", bearer(tokenB))
+                .retrieve()
+                .body(TableDetailResponse.class);
+        assertNotNull(activeB);
+        assertEquals(room.id(), activeB.id());
+        assertEquals(room.roomCode(), activeB.roomCode());
+
+        TableDetailResponse afterHostLeave = client.post()
+                .uri("/api/tables/{id}/leave", room.id())
+                .header("Authorization", bearer(tokenA))
+                .retrieve()
+                .body(TableDetailResponse.class);
+        assertNotNull(afterHostLeave);
+        assertEquals(joinedB.players().get(1).playerId(), afterHostLeave.createdBy());
+
+        client.post()
+                .uri("/api/tables/join-by-code")
+                .header("Authorization", bearer(tokenC))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("""
+                        {"code":"%s"}
+                        """.formatted(room.roomCode()))
+                .retrieve()
+                .toBodilessEntity();
+
+        TableStateResponse startedByPromotedHost = client.post()
+                .uri("/api/tables/{id}/start", room.id())
+                .header("Authorization", bearer(tokenB))
+                .retrieve()
+                .body(TableStateResponse.class);
+        assertNotNull(startedByPromotedHost);
+        assertEquals("DISCARD", startedByPromotedHost.status());
     }
 
     private RestClient client() {
