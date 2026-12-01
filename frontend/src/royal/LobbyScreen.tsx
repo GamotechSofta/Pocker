@@ -698,30 +698,12 @@ export function LobbyScreen({ initialVariant }: LobbyScreenProps) {
                   <span aria-hidden>→</span>
                 </button>
                 <div className="cr-intro-links">
-                  <button
-                    type="button"
-                    className="cr-nav-btn cr-nav-btn--boxed"
-                    onClick={() => selectVariant(lockedArt.id)}
-                  >
-                    <DoorOpen size={15} aria-hidden="true" /> Create Room
-                  </button>
-                  <button
-                    type="button"
-                    className="cr-nav-btn cr-nav-btn--boxed"
-                    onClick={openJoinModal}
-                  >
-                    <Link2 size={15} aria-hidden="true" /> Join Room
-                  </button>
                   {showTournamentsInApp() && (
                     <Link className="cr-nav-btn cr-nav-btn--boxed" to={paths.tournaments}
                       onClick={() => soundEngine.play('click')}>
                       <Trophy size={15} aria-hidden="true" /> Tournaments
                     </Link>
                   )}
-                  <Link className="cr-nav-btn cr-nav-btn--boxed" to={paths.variantHistory(lockedArt.id)}
-                    onClick={() => soundEngine.play('click')}>
-                    <History size={15} aria-hidden="true" /> History
-                  </Link>
                 </div>
               </div>
             </div>
