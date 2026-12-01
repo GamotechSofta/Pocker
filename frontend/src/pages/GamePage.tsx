@@ -673,7 +673,11 @@ export function GamePage({ tournament = false, assignment }: { tournament?: bool
                 </div>
               </div>
               <div className="board-hud-right">
-                {launch && <span aria-label="Wallet balance" style={{ color: '#fbbf24', fontSize: 12, whiteSpace: 'nowrap' }}>{walletBalance == null ? 'Wallet unavailable' : formatWalletAmount(walletBalance, launch)}</span>}
+                {launch && (
+                  <span className="board-hud-wallet" aria-label="Wallet balance">
+                    {walletBalance == null ? 'Wallet unavailable' : formatWalletAmount(walletBalance, launch)}
+                  </span>
+                )}
                 <FlipButton />
                 {clockSnapshot && <button type="button" className="board-hud-menu" aria-label="Blind Structure" title="Blind Structure"
                   onClick={() => setBlindStructureOpen(true)}><Clock3 size={16} /></button>}
