@@ -520,7 +520,7 @@ describe('GamePage (Royal table)', () => {
     renderGame()
 
     const backToLobbyBtn = await screen.findByRole('button', { name: 'Back to Room Lobby' }, { timeout: 4000 })
-    expect(screen.getByRole('button', { name: 'Exit Room' })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Exit Room' }).length).toBeGreaterThanOrEqual(1)
 
     await userEvent.click(backToLobbyBtn)
 

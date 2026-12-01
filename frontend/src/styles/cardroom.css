@@ -2064,6 +2064,7 @@ body.mobile-landscape-play .cr-stakes-panel { padding: 8px 10px; gap: 7px; }
   position: sticky;
   top: 0;
   z-index: 20;
+  flex-shrink: 0;
   display: grid;
   grid-template-columns: auto 1fr auto;
   align-items: center;
@@ -2759,38 +2760,158 @@ body.mobile-landscape-play .cr-stakes-panel { padding: 8px 10px; gap: 7px; }
   }
 }
 
-@media (max-width: 560px) {
+@media (max-width: 640px) {
   .hr-topbar {
     grid-template-columns: auto auto;
+    padding: 8px 10px;
+    gap: 6px;
   }
 
   .hr-topbar-center {
     grid-column: 1 / -1;
     order: 3;
+    gap: 6px;
+  }
+
+  .hr-table-tag {
+    display: none;
+  }
+
+  .hr-pill-btn {
+    height: 30px;
+    padding: 0 10px;
+    font-size: 11.5px;
+  }
+
+  .hr-content {
+    padding: 10px 10px 16px;
+    gap: 10px;
+  }
+
+  .hr-hero-card {
+    padding: 12px;
+    gap: 10px;
+    border-radius: 14px;
+  }
+
+  .hr-title {
+    font-size: clamp(18px, 5vw, 24px);
   }
 
   .hr-kpis {
     grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .hr-player-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .hr-player-card {
+    padding: 10px;
+  }
+
+  .hr-cards-row,
+  .hr-hole-cards {
+    --card-w: 34px;
+  }
+
+  .hr-footer {
+    gap: 8px;
+  }
+
+  .hr-footer-leave,
+  .hr-footer-continue {
+    height: 40px;
+    flex: 1 1 130px;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 390px) {
+  .hr-cards-row,
+  .hr-hole-cards {
+    --card-w: 30px;
+  }
+}
+
+@media (max-height: 540px) {
+  .hr-topbar {
+    padding: 5px 12px;
+    gap: 8px;
+  }
+
+  .hr-pill-btn {
+    height: 28px;
+    padding: 0 10px;
+    font-size: 11px;
+  }
+
+  .hr-content {
+    padding: 8px 12px 12px;
+    gap: 8px;
+  }
+
+  .hr-hero-card {
+    padding: 8px 12px;
+    gap: 6px;
+    border-radius: 14px;
+  }
+
+  .hr-title {
+    font-size: clamp(16px, 3vw, 22px);
+  }
+
+  .hr-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .hr-players-panel {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .hr-cards-row,
+  .hr-hole-cards {
+    --card-w: 32px;
+  }
+
+  .hr-footer-leave,
+  .hr-footer-continue {
+    height: 36px;
   }
 }
 
 :is(body.simulated-landscape, body.mobile-landscape-play) .hr-topbar {
-  padding: 6px 12px;
+  padding: 5px 12px;
+  gap: 8px;
+}
+
+:is(body.simulated-landscape, body.mobile-landscape-play) .hr-pill-btn {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 11px;
 }
 
 :is(body.simulated-landscape, body.mobile-landscape-play) .hr-content {
-  padding: 8px 12px 14px;
+  padding: 8px 12px 12px;
   gap: 8px;
 }
 
 :is(body.simulated-landscape, body.mobile-landscape-play) .hr-hero-card {
-  padding: 10px 14px;
-  gap: 8px;
+  padding: 8px 12px;
+  gap: 6px;
+  border-radius: 14px;
+}
+
+:is(body.simulated-landscape, body.mobile-landscape-play) .hr-title {
+  font-size: clamp(16px, 3vw, 22px);
 }
 
 :is(body.simulated-landscape, body.mobile-landscape-play) .hr-cards-row,
 :is(body.simulated-landscape, body.mobile-landscape-play) .hr-hole-cards {
-  --card-w: 36px;
+  --card-w: 32px;
 }
 
 :is(body.simulated-landscape, body.mobile-landscape-play) .hr-footer-leave,

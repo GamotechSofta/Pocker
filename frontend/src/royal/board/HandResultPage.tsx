@@ -159,10 +159,10 @@ export function HandResultPage({
             className="hr-pill-btn hr-pill-btn--leave"
             disabled={busy}
             onClick={onLeave}
-            title={tournament ? 'Return to tournament lobby' : 'Leave table and return to lobby'}
+            title={tournament ? 'Return to tournament lobby' : privateRoom ? 'Exit private room' : 'Leave table and return to lobby'}
           >
             <LogOut size={14} />
-            <span>Leave Table</span>
+            <span>{tournament ? 'Tournament Lobby' : privateRoom ? 'Exit Room' : 'Leave Table'}</span>
           </button>
         </div>
 
@@ -198,7 +198,7 @@ export function HandResultPage({
                 </span>
               </div>
             ) : (
-              <p className="hr-countdown-pill">Table paused</p>
+              <p className="hr-countdown-pill">{privateRoom ? 'Room lobby ready' : 'Table paused'}</p>
             )}
           </div>
 
