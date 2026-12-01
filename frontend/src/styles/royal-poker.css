@@ -750,24 +750,14 @@
 }
 
 .royal-pot__stack {
-  position: relative;
-  width: 20px;
-  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 21px;
+  flex-shrink: 0;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
 }
-
-.royal-pot__stack i {
-  position: absolute;
-  left: 0;
-  width: 20px;
-  height: 7px;
-  border-radius: 50%;
-  background: linear-gradient(180deg, #fde68a, #b45309);
-  border: 1px solid rgba(0, 0, 0, 0.4);
-}
-
-.royal-pot__stack i:nth-child(1) { bottom: 0; }
-.royal-pot__stack i:nth-child(2) { bottom: 4px; background: linear-gradient(180deg, #fca5a5, #991b1b); }
-.royal-pot__stack i:nth-child(3) { bottom: 8px; }
 
 .royal-pot__label {
   font-family: var(--font-royal);

@@ -308,7 +308,7 @@ export function ControlBar({
         <div className="royal-raise-panel" role="dialog" aria-label={`${sizingAction === 'RAISE' ? 'Raise' : 'Bet'} amount`}>
           <div className="royal-raise-panel__head">
             <span>{sizingAction === 'RAISE' ? 'Raise to' : 'Bet'}</span>
-            <strong>🪙 {formatChipCount(Number(amount) || 0)}</strong>
+            <strong><span className="royal-coin" aria-hidden /> {formatChipCount(Number(amount) || 0)}</strong>
           </div>
           <div className="royal-raise-panel__presets">
             {presets.map((preset) => (

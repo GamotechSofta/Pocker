@@ -73,7 +73,7 @@ export function TableMenu({
         <div className="table-menu-row">
           <span>Blinds</span>
           <span className="table-menu-value--gold">
-            🪙 {formatChipCount(smallBlind)}/{formatChipCount(bigBlind)}
+            <span className="royal-coin" aria-hidden /> {formatChipCount(smallBlind)}/{formatChipCount(bigBlind)}
           </span>
         </div>
         <div className="table-menu-row">
@@ -95,7 +95,7 @@ export function TableMenu({
             </span>
             <span className="royal-dialog-penalty-desc">Your hand is folded · chips in the pot are lost</span>
           </div>
-          <div className="royal-dialog-penalty-badge">-🪙{formatChipCount(committed)}</div>
+          <div className="royal-dialog-penalty-badge">-<span className="royal-coin" aria-hidden /> {formatChipCount(committed)}</div>
         </div>
       )}
     </RoyalDialog>
