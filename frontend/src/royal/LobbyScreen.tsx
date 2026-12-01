@@ -701,6 +701,13 @@ export function LobbyScreen({ initialVariant }: LobbyScreenProps) {
                   <button
                     type="button"
                     className="cr-nav-btn cr-nav-btn--boxed"
+                    onClick={() => selectVariant(lockedArt.id)}
+                  >
+                    <DoorOpen size={15} aria-hidden="true" /> Create Room
+                  </button>
+                  <button
+                    type="button"
+                    className="cr-nav-btn cr-nav-btn--boxed"
                     onClick={openJoinModal}
                   >
                     <Link2 size={15} aria-hidden="true" /> Join Room
