@@ -24,6 +24,7 @@ type ControlBarProps = {
   dealing: boolean
   idle: boolean
   complete: boolean
+  privateRoom?: boolean
   paused?: boolean
   connected: boolean
   sending: boolean
@@ -62,6 +63,7 @@ export function ControlBar({
   dealing,
   idle,
   complete,
+  privateRoom = false,
   paused,
   connected,
   sending,
@@ -211,7 +213,13 @@ export function ControlBar({
           {seated && connected && !dealing && (idle || complete) && (
             <div className="royal-status-pill">
               <i aria-hidden />
-              {paused ? 'Table paused' : complete ? 'Hand complete · next deal shortly' : 'Waiting for players…'}
+              {paused
+                ? 'Table paused'
+                : privateRoom && complete
+                  ? 'Room lobby · waiting for Play'
+                  : complete
+                    ? 'Hand complete · next deal shortly'
+                    : 'Waiting for players…'}
             </div>
           )}
 

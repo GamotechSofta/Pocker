@@ -1014,6 +1014,8 @@ body.simulated-landscape .game-frame--tournament .table-perimeter-seats .opponen
 }
 
 .join-wait--private {
+  top: 50%;
+  transform: translate(-50%, -50%);
   flex-direction: column;
   align-items: stretch;
   gap: clamp(5px, 1cqh, 8px);
@@ -9564,7 +9566,8 @@ body.simulated-landscape .bcb-action {
 
 @media (max-height: 560px) {
   .join-wait--private {
-    top: calc(100% + 6px);
+    top: 50%;
+    transform: translate(-50%, -50%);
     width: min(90cqw, 330px);
     max-width: min(90cqw, 330px);
     padding: 6px 10px;
@@ -9595,7 +9598,8 @@ body.simulated-landscape .bcb-action {
 
 body.simulated-landscape .join-wait--private,
 body.mobile-landscape-play .join-wait--private {
-  top: calc(100% + 6px);
+  top: 50%;
+  transform: translate(-50%, -50%);
   width: min(90cqw, 330px);
   max-width: min(90cqw, 330px);
   padding: 6px 10px;

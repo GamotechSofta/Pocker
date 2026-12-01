@@ -741,9 +741,9 @@ export function GamePage({ tournament = false, assignment }: { tournament?: bool
                       blind={blindTag(state, slot.seat)}
                       isTurn={Boolean(player?.isTurn) && !dealPlaying && !handOver}
                       turnDeadline={state.turnDeadline ?? null}
-                      winner={won}
-                      lost={Boolean(player && handOver && !won && !player.folded)}
-                      revealed={player ? (showdownFor(player.playerId, state.showdown)?.holeCards ?? []) : []}
+                      winner={waitingForPlayers ? false : won}
+                      lost={waitingForPlayers ? false : Boolean(player && handOver && !won && !player.folded)}
+                      revealed={waitingForPlayers ? [] : player ? (showdownFor(player.playerId, state.showdown)?.holeCards ?? []) : []}
                       displayCount={dealPlaying && player ? (dealtCounts?.[player.playerId] ?? 0) : undefined}
                     />
                   )
@@ -754,8 +754,8 @@ export function GamePage({ tournament = false, assignment }: { tournament?: bool
             <section className="table-center-wrap" aria-label="Table Center">
               <BoardCenter
                 variant={variant}
-                communityCards={state.communityCards}
-                pot={state.pot}
+                communityCards={waitingForPlayers ? [] : state.communityCards}
+                pot={waitingForPlayers ? 0 : state.pot}
                 waiting={waitingForPlayers}
               />
               {waitingForPlayers && (
@@ -844,11 +844,11 @@ export function GamePage({ tournament = false, assignment }: { tournament?: bool
 
             <section className="table-player-station" aria-label="Player Station">
               <HeroHand
-                cards={viewerCards}
+                cards={waitingForPlayers ? [] : viewerCards}
                 arrivingCount={dealPlaying ? (dealtCounts?.self ?? 0) : undefined}
-                folded={Boolean(viewer?.folded) && !idle}
+                folded={waitingForPlayers ? false : Boolean(viewer?.folded) && !idle}
                 waitingForPlayers={waitingForPlayers}
-                label={viewerShowdown?.description}
+                label={waitingForPlayers ? undefined : viewerShowdown?.description}
                 selectable={Boolean(viewer?.isTurn) && !dealPlaying && (state.legalActions?.actions ?? []).includes('DISCARD')}
                 selected={selected}
                 onToggle={(index) => {
@@ -869,12 +869,13 @@ export function GamePage({ tournament = false, assignment }: { tournament?: bool
                 street={street}
                 dealer={Boolean(viewer && !idle && state.dealerSeat === viewer.seat)}
                 blind={viewer ? blindTag(state, viewer.seat) : null}
-                badge={viewerBadge}
+                badge={waitingForPlayers ? null : viewerBadge}
                 isMyTurn={Boolean(viewer?.isTurn) && !handOver && leaderboard?.viewer?.status !== 'ELIMINATED'}
                 turnDeadline={state.turnDeadline ?? null}
                 dealing={dealPlaying}
                 idle={idle}
                 complete={complete}
+                privateRoom={privateRoom}
                 paused={paused}
                 connected={online}
                 sending={sending}
