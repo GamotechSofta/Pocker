@@ -529,4 +529,18 @@ describe('GamePage (Royal table)', () => {
     expect(screen.getByRole('button', { name: 'Play · Start with 2' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Exit Room' })).toBeInTheDocument()
   })
+
+  it('shows poker chip stacks on the felt for active player and opponent bets', async () => {
+    getTableMock.mockResolvedValue(liveTable())
+    const state = playingState()
+    state.players = [
+      player({ playerId: userId, username: 'player1', seat: 0, chipStack: 980, betThisRound: 20, holeCards: ['AS', 'KH'], isTurn: true }),
+      player({ playerId: otherId, username: 'bot_maya', seat: 1, chipStack: 960, betThisRound: 40, holeCards: ['HIDDEN', 'HIDDEN'] }),
+    ]
+    getStateMock.mockResolvedValue(state)
+    renderGame()
+
+    expect(await screen.findByLabelText('Bet 20')).toBeInTheDocument()
+    expect(screen.getByLabelText('Bet 40')).toBeInTheDocument()
+  })
 })

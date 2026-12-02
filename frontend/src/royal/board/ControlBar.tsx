@@ -174,7 +174,7 @@ export function ControlBar({
               {blind && <span className="royal-blind-tag">{blind}</span>}
             </div>
             <div className="bcb-player-stats">
-              <span className="bcb-score ok">
+              <span id="hero-chip-origin" className="bcb-score ok">
                 <span className="royal-coin" aria-hidden /> {formatChipCount(chipStack)}
               </span>
               <span className="bcb-dot" aria-hidden />

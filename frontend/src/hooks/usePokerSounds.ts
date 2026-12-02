@@ -286,14 +286,15 @@ function soundForEvent(event: GameEvent, viewerUsername?: string): PokerSound | 
   if (type === 'PLAYER_JOINED' || type === 'PLAYER_RECONNECTED') return 'join'
   if (type === 'PLAYER_LEFT' || type === 'PLAYER_DISCONNECTED') return 'leave'
   if (type === 'PLAYER_DISCARD' || type === 'DISCARD_PHASE') return 'fold'
-  if (type === 'PLAYER_DRAW' || type === 'DRAW_PHASE') return 'cards'
+  if (type === 'PLAYER_DRAW') return detail.includes('stands pat') ? 'check' : 'cards'
+  if (type === 'DRAW_PHASE') return 'cards'
   if (type === 'PAYOUT' || type === 'PLAYER_WON_BY_FOLD') {
     return viewerUsername && detail.startsWith(viewerUsername.toLowerCase()) ? 'win' : 'lose'
   }
   if (type === 'PLAYER_ACTION') {
     if (detail.includes('all_in') || detail.includes('all-in')) return 'all-in'
     if (detail.includes('raise')) return 'raise'
-    if (detail.includes(' bet')) return 'bet'
+    if (detail.includes(' bet') || detail.includes('bring_in')) return 'bet'
     if (detail.includes('call')) return 'call'
     if (detail.includes('fold')) return 'fold'
     if (detail.includes('check')) return 'check'
@@ -316,9 +317,12 @@ function playPokerSound(context: AudioContext, sound: PokerSound) {
       break
     case 'chips':
     case 'call':
-      tone(context, 1150, now, 0.035, 'square', 0.035)
-      tone(context, 1550, now + 0.045, 0.035, 'square', 0.03)
-      tone(context, 1280, now + 0.09, 0.04, 'square', 0.025)
+      // Realistic ceramic/clay poker chip clinks
+      noise(context, now, 0.024, 0.055, 3600)
+      tone(context, 2850, now, 0.026, 'sine', 0.032, 2400)
+      noise(context, now + 0.055, 0.022, 0.048, 4100)
+      tone(context, 3350, now + 0.055, 0.028, 'sine', 0.028, 2900)
+      noise(context, now + 0.105, 0.026, 0.04, 3400)
       break
     case 'raise':
     case 'bet':

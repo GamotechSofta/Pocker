@@ -14,13 +14,15 @@ import { useAuth } from '@/hooks/useAuth'
 import { useGameSocket } from '@/hooks/useGameSocket'
 import { usePokerSounds } from '@/hooks/usePokerSounds'
 import { BoardCenter } from '@/royal/board/BoardCenter'
+import { ChipFlightLayer } from '@/royal/board/ChipFlightLayer'
 import { ControlBar } from '@/royal/board/ControlBar'
 import { DealAnimation, type DealTarget } from '@/royal/board/DealAnimation'
 import { DealerAnimationLayer } from '@/royal/board/DealerAnimationLayer'
 import type { DealerGaze, DealImpulse } from '@/royal/board/dealerMotion'
 import { HandResultPage } from '@/royal/board/HandResultPage'
 import { HeroHand } from '@/royal/board/HeroHand'
-import { OpponentPod, type SeatPosition } from '@/royal/board/OpponentPod'
+import { OpponentPod, type ActionCallout, type SeatPosition } from '@/royal/board/OpponentPod'
+import { PokerChipStack } from '@/royal/board/PokerChipStack'
 import { HistorySheet, RankingsSheet, TableMenu } from '@/royal/board/TableSheets'
 import { BlindStructureDialog, TournamentClockHud } from '@/royal/board/TournamentClockHud'
 import { RoyalDialog } from '@/royal/board/RoyalDialog'
@@ -42,10 +44,10 @@ import { hasHandResult, showdownFor, winnerIds } from '@/utils/results'
 import { displaySeatName, seatNameMap } from '@/utils/seats'
 import { exitOperatorGame, formatWalletAmount } from '@/utils/operatorLaunch'
 
-/** Matches the server's RESULT_HOLD_MS (16s = ~1.4s reveal + 15s countdown): the next hand deals when this runs out. */
-const RESULT_COUNTDOWN_SECONDS = 16
-/** Let the final action and showdown cards land on the felt before the result page opens. */
-const RESULT_REVEAL_DELAY_MS = 1_400
+/** Matches the server's RESULT_HOLD_MS (17s = 2s winner chip-flight/reveal + 15s countdown). */
+const RESULT_COUNTDOWN_SECONDS = 17
+/** Let the final action, showdown cards, and winner chip flight land before the result page opens. */
+const RESULT_REVEAL_DELAY_MS = 2_000
 const JOIN_WAIT_SECONDS = 15
 const WIDE_FIELD_SEATS = [[20, 71], [14.5, 51], [19, 34], [30, 22.5], [70, 22.5], [81, 34], [85.5, 51], [80, 71], [67, 74]] as const
 
@@ -57,6 +59,67 @@ function perimeterPosition(index: number, total: number): SeatPosition {
   if (total === 4) return (['left', 'top-left', 'top-right', 'right'] as const)[index] ?? 'left'
   const seats: SeatPosition[] = ['left', 'top-left', 'top-right', 'right', 'bottom-right']
   return seats[index % seats.length] ?? 'left'
+}
+
+function parseActionCallout(event: { type: string; detail: string }, players: PlayerView[]): { playerId: string; callout: ActionCallout } | null {
+  const type = event.type.toUpperCase()
+  const lower = event.detail.toLowerCase()
+  const actor = players.find((p) => lower.startsWith(`${p.username.toLowerCase()} `))
+  if (!actor) return null
+
+  if (type === 'PLAYER_DISCARD') {
+    return { playerId: actor.playerId, callout: { text: 'Discarded 1', tone: 'draw' } }
+  }
+  if (type === 'PLAYER_DRAW') {
+    if (lower.includes('stands pat')) {
+      return { playerId: actor.playerId, callout: { text: 'Stand Pat', tone: 'check' } }
+    }
+    const match = lower.match(/discarded (\d+)/)
+    const count = match?.[1] ?? '1'
+    return { playerId: actor.playerId, callout: { text: `Drew ${count}`, tone: 'draw' } }
+  }
+  if (type !== 'PLAYER_ACTION') return null
+
+  if (lower.includes('all_in') || lower.includes('all-in')) {
+    return { playerId: actor.playerId, callout: { text: 'All-In!', tone: 'allin' } }
+  }
+  if (lower.includes('raise')) {
+    return {
+      playerId: actor.playerId,
+      callout: { text: actor.betThisRound > 0 ? `Raise ${formatChipCount(actor.betThisRound)}` : 'Raise', tone: 'raise' },
+    }
+  }
+  if (lower.includes(' bet') || lower.includes('bring_in')) {
+    return {
+      playerId: actor.playerId,
+      callout: { text: actor.betThisRound > 0 ? `Bet ${formatChipCount(actor.betThisRound)}` : 'Bet', tone: 'bet' },
+    }
+  }
+  if (lower.includes('call')) {
+    return {
+      playerId: actor.playerId,
+      callout: { text: actor.betThisRound > 0 ? `Call ${formatChipCount(actor.betThisRound)}` : 'Call', tone: 'call' },
+    }
+  }
+  if (lower.includes('fold')) {
+    return { playerId: actor.playerId, callout: { text: 'Fold', tone: 'fold' } }
+  }
+  if (lower.includes('check')) {
+    return { playerId: actor.playerId, callout: { text: 'Check', tone: 'check' } }
+  }
+  return null
+}
+
+function parseDealerCallout(event: { type: string; detail: string }): string | null {
+  const type = event.type.toUpperCase()
+  if (type === 'FLOP') return 'Dealing the Flop'
+  if (type === 'TURN') return 'Turn Card'
+  if (type === 'RIVER') return 'River Card'
+  if (type === 'DISCARD_PHASE') return 'Discard 1 Card'
+  if (type === 'DRAW_PHASE') return 'Draw Cards'
+  if (type === 'SHOWDOWN') return 'Showdown!'
+  if (type === 'STUD_DEAL') return event.detail
+  return null
 }
 
 function initialHoleCards(variant: string): number {
@@ -145,6 +208,9 @@ export function GamePage({ tournament = false, assignment }: { tournament?: bool
   const [startingHand, setStartingHand] = useState(false)
   const [codeCopied, setCodeCopied] = useState(false)
   const seenPlayersRef = useRef<Set<string> | null>(null)
+  const seenEventCountRef = useRef<number | null>(null)
+  const [seatCallouts, setSeatCallouts] = useState<Record<string, ActionCallout>>({})
+  const [dealerCallout, setDealerCallout] = useState<string | null>(null)
   const sendLock = useRef(false)
 
   const viewer = state?.players.find((player) => player.playerId === user?.id)
@@ -428,6 +494,46 @@ export function GamePage({ tournament = false, assignment }: { tournament?: bool
   useEffect(() => {
     if (viewer?.isTurn && !dealPlaying && !idle) soundEngine.play('turn')
   }, [viewer?.isTurn, dealPlaying, idle])
+
+  useEffect(() => {
+    if (!state) {
+      seenEventCountRef.current = null
+      return
+    }
+    const events = state.events ?? []
+    if (seenEventCountRef.current === null || events.length < seenEventCountRef.current) {
+      seenEventCountRef.current = events.length
+      return
+    }
+    if (events.length === seenEventCountRef.current) return
+    const fresh = events.slice(seenEventCountRef.current)
+    seenEventCountRef.current = events.length
+
+    const timers: number[] = []
+    for (const ev of fresh) {
+      const parsed = parseActionCallout(ev, state.players)
+      if (parsed) {
+        setSeatCallouts((curr) => ({ ...curr, [parsed.playerId]: parsed.callout }))
+        const pid = parsed.playerId
+        timers.push(
+          window.setTimeout(() => {
+            setSeatCallouts((curr) => {
+              if (curr[pid] !== parsed.callout) return curr
+              const next = { ...curr }
+              delete next[pid]
+              return next
+            })
+          }, 2400),
+        )
+      }
+      const dealerMsg = parseDealerCallout(ev)
+      if (dealerMsg) {
+        setDealerCallout(dealerMsg)
+        timers.push(window.setTimeout(() => setDealerCallout((curr) => (curr === dealerMsg ? null : curr)), 2000))
+      }
+    }
+    return () => timers.forEach((t) => window.clearTimeout(t))
+  }, [state])
 
   function onPlayerAction(request: GameActionRequest) {
     if (tournament && (sendLock.current || state?.tournament?.phase !== 'ACTIVE' || leaderboard?.viewer?.status === 'ELIMINATED')) return
@@ -749,6 +855,9 @@ export function GamePage({ tournament = false, assignment }: { tournament?: bool
                       lost={waitingForPlayers ? false : Boolean(player && handOver && !won && !player.folded)}
                       revealed={waitingForPlayers ? [] : player ? (showdownFor(player.playerId, state.showdown)?.holeCards ?? []) : []}
                       displayCount={dealPlaying && player ? (dealtCounts?.[player.playerId] ?? 0) : undefined}
+                      bigBlind={bigBlind}
+                      waiting={waitingForPlayers}
+                      callout={player ? (seatCallouts[player.playerId] ?? null) : null}
                     />
                   )
                 })
@@ -756,10 +865,16 @@ export function GamePage({ tournament = false, assignment }: { tournament?: bool
             </div>
 
             <section className="table-center-wrap" aria-label="Table Center">
+              {dealerCallout && !waitingForPlayers && (
+                <div className="dealer-callout" role="status">
+                  {dealerCallout}
+                </div>
+              )}
               <BoardCenter
                 variant={variant}
                 communityCards={waitingForPlayers ? [] : state.communityCards}
                 pot={waitingForPlayers ? 0 : state.pot}
+                bigBlind={bigBlind}
                 waiting={waitingForPlayers}
               />
               {waitingForPlayers && (
@@ -847,6 +962,19 @@ export function GamePage({ tournament = false, assignment }: { tournament?: bool
             </section>
 
             <section className="table-player-station" aria-label="Player Station">
+              {!waitingForPlayers && user?.id && seatCallouts[user.id] && (
+                <div className={`hero-callout seat-callout seat-callout--${seatCallouts[user.id].tone}`} role="status">
+                  {seatCallouts[user.id].text}
+                </div>
+              )}
+              {!waitingForPlayers && viewer && viewer.betThisRound > 0 && (
+                <PokerChipStack
+                  id="bet-hero"
+                  amount={viewer.betThisRound}
+                  bigBlind={bigBlind}
+                  className="hero-bet-chips"
+                />
+              )}
               <HeroHand
                 cards={waitingForPlayers ? [] : viewerCards}
                 arrivingCount={dealPlaying ? (dealtCounts?.self ?? 0) : undefined}
@@ -906,6 +1034,7 @@ export function GamePage({ tournament = false, assignment }: { tournament?: bool
               />
             </section>
 
+            <ChipFlightLayer state={state} viewerId={user?.id} bigBlind={bigBlind} />
             <DealAnimation
               active={dealPlaying}
               targets={dealTargets}

@@ -1,12 +1,18 @@
 import { UserPlus } from 'lucide-react'
 import { TurnTimerRing } from '@/components/table/TurnTimerRing'
 import { RoyalCard } from '@/royal/RoyalCard'
+import { PokerChipStack } from '@/royal/board/PokerChipStack'
 import type { PlayerView } from '@/types/game'
 import { getAvatarForPlayer } from '@/utils/avatarUtils'
 import { formatChipCount } from '@/utils/cards'
 import { displaySeatName } from '@/utils/seats'
 
 export type SeatPosition = 'left' | 'right' | 'top' | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
+
+export type ActionCallout = {
+  text: string
+  tone: 'check' | 'call' | 'bet' | 'raise' | 'allin' | 'fold' | 'draw'
+}
 
 type OpponentPodProps = {
   seatNumber: number
@@ -26,6 +32,9 @@ type OpponentPodProps = {
   displayCount?: number
   placement?: readonly [number, number]
   eliminated?: boolean
+  bigBlind?: number
+  waiting?: boolean
+  callout?: ActionCallout | null
 }
 
 export function OpponentPod({
@@ -43,6 +52,9 @@ export function OpponentPod({
   displayCount,
   placement,
   eliminated,
+  bigBlind = 20,
+  waiting = false,
+  callout = null,
 }: OpponentPodProps) {
   if (!player) {
     return (
@@ -137,6 +149,11 @@ export function OpponentPod({
                 D
               </div>
             )}
+            {callout && !waiting && (
+              <div className={`seat-callout seat-callout--${callout.tone}`} role="status">
+                {callout.text}
+              </div>
+            )}
             {badge && <span className={`avatar-status-badge avatar-status-badge--${badge.tone}`}>{badge.label}</span>}
           </div>
 
@@ -160,6 +177,15 @@ export function OpponentPod({
             </div>
           </div>
         </div>
+
+        {!waiting && player.betThisRound > 0 && (
+          <PokerChipStack
+            id={`bet-${player.playerId}`}
+            amount={player.betThisRound}
+            bigBlind={bigBlind}
+            className="seat-bet-chips"
+          />
+        )}
 
         {showFaces ? (
           <div className="royal-showdown-cards royal-seat-cards" title={`${name}'s cards`}>

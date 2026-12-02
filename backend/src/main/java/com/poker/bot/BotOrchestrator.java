@@ -23,10 +23,10 @@ public class BotOrchestrator {
     private static final long FILL_DELAY_MIN_MS = 900;
     private static final long FILL_DELAY_MAX_MS = 1_500;
     /** Thinking time between bot actions — keeps play readable. */
-    private static final long ACT_DELAY_MIN_MS = 1_800;
-    private static final long ACT_DELAY_MAX_MS = 3_200;
-    /** Matches the client's result-page countdown (15s) plus reveal delay before the next deal. */
-    private static final long RESULT_HOLD_MS = 16_000;
+    private static final long ACT_DELAY_MIN_MS = 2_400;
+    private static final long ACT_DELAY_MAX_MS = 4_000;
+    /** Matches the client's result-page countdown (15s) plus 2s reveal delay before the next deal. */
+    private static final long RESULT_HOLD_MS = 17_000;
     /** Grace after the deadline so the client's own timeout does not race the server. */
     private static final long TIMEOUT_GRACE_MS = 300;
 
